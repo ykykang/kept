@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keuangan</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+  .num{font-variant-numeric:tabular-nums}
+  input,select{outline:none}
+  input:focus,select:focus{box-shadow:0 0 0 2px #6366f1}
+</style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+
+<header id="hdr" class="hidden bg-white border-b sticky top-0 z-20">
+  <div class="max-w-5xl mx-auto px-4 py-3 flex flex-wrap items-center gap-3">
+    <h1 class="font-bold text-lg text-indigo-600">💰 Keuangan</h1>
+    <div id="modeToggle" class="ml-auto flex rounded-lg bg-slate-100 p-0.5 text-xs font-medium"></div>
+    <button onclick="txForm()" class="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-3 py-1.5 rounded-lg">+ Transaksi</button>
+    <div id="userMenu" class="relative"></div>
+  </div>
+  <nav id="nav" class="max-w-5xl mx-auto px-4 flex gap-1 overflow-x-auto text-sm"></nav>
+</header>
+
+<main id="app" class="max-w-5xl mx-auto px-4 py-5"></main>
+
+<div id="modal" class="hidden fixed inset-0 z-50 bg-black/40 items-start justify-center overflow-y-auto p-4">
+  <div id="modalBox" class="bg-white rounded-xl shadow-xl w-full max-w-md my-8 p-5"></div>
+</div>
+
+<script>
+/* ================= util ================= */
+const $ = s => document.querySelector(s);
+const uid = () => Math.random().toString(36).slice(2, 10);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = n => new Intl.NumberFormat('id-ID', {style:'currency', currency:'IDR', maximumFractionDigits:0}).format(n || 0);
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const today = () => ymd(new Date());
+const parse = s => { const [y, m, d] = s.split('-').map(Number); return {y, m, d}; };
+const addDays = (s, n) => { const {y, m, d} = parse(s); return ymd(new Date(y, m - 1, d + n)); };
+const addMonths = (s, n, day) => {
+  const {y, m} = parse(s), t = y * 12 + (m - 1) + n, ny = Math.floor(t / 12), nm = t % 12;
+  const last = new Date(ny, nm + 1, 0).getDate();
+  return ny + '-' + pad(nm + 1) + '-' + pad(Math.min(day, last));
+};
+const monthLabel = m => { const [y, mm] = m.split('-').map(Number); return new Date(y, mm - 1, 1).toLocaleDateString('id-ID', {month:'long', year:'numeric'}); };
+const dateLabel = s => { const {y, m, d} = parse(s); return new Date(y, m - 1, d).toLocaleDateString('id-ID', {weekday:'short', day:'numeric', month:'short'}); };
+
+/* ================= state ================= */
+function defaults() {
+  const cat = (name, bucket) => ({id: uid(), name, bucket});
+  return {
+    accounts: [], tx: [], recurring: [],
+    buckets: [
+      {id:'need', name:'Need', pct:50},
+      {id:'want', name:'Want', pct:20},
+      {id:'sosial', name:'Sosial', pct:10},
+      {id:'goal', name:'Goal', pct:20},
+    ],
+    categories: [
+      cat('Makan', 'need'), cat('Transport', 'need'), cat('Tagihan', 'need'), cat('Tempat tinggal', 'need'),
+      cat('Hiburan', 'want'), cat('Belanja', 'want'),
+      cat('Donasi', 'sosial'), cat('Hadiah', 'sosial'),
+      cat('Investasi / Tabungan', 'goal'), cat('Dana darurat', 'goal'),
+    ],
+    incomeTypes: ['Gaji', 'Dividen', 'Capital Gain', 'Trading', 'Lainnya'],
+    budgetBase: {},
+  };
+}
+let S = null;
+let user = null;
+async function api(method, path, body) {
+  let res;
+  try {
+    const headers = {};
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (method !== 'GET') headers['X-Requested-With'] = 'keuangan';
+    res = await fetch(path, {method, headers, credentials: 'same-origin', body: body !== undefined ? JSON.stringify(body) : undefined});
+  } catch { throw new Error('Tidak dapat terhubung ke server.'); }
+  if (res.status === 401 && !/^\/api\/auth\/(login|register|me|password|account)$/.test(path)) {
+    showAuth('Sesi berakhir, silakan masuk lagi');
+    const e = new Error('Sesi berakhir, silakan masuk lagi'); e.expired = true; throw e;
+  }
+  if (res.status === 204) return null;
+  let data = null;
+  try { data = await res.json(); } catch {}
+  if (!res.ok) { const e = new Error((data && data.error) || ('Permintaan gagal (' + res.status + ')')); e.status = res.status; throw e; }
+  return data;
+}
+async function reload() {
+  const d = await api('GET', '/api/state');
+  ['accounts', 'tx', 'recurring', 'buckets', 'categories', 'incomeTypes'].forEach(k => { if (!Array.isArray(d[k])) d[k] = []; });
+  if (!d.budgetBase || typeof d.budgetBase !== 'object') d.budgetBase = {};
+  S = d;
+  render();
+}
+// jalankan mutasi: tampilkan error server lewat alert, lalu sinkronkan ulang state
+async function act(fn) {
+  try { await fn(); }
+  catch (e) { if (e.expired) return; alert(e.message); try { await reload(); } catch {} }
+}
+
+let view = 'dashboard';
+let mode = localStorage.getItem('keuangan_mode') || 'book'; // book = modal tersimpan, actual = nilai pasar
+let month = today().slice(0, 7);
+let filt = {acc: '', type: ''};
+
+const ACC_TYPES = {
+  bank: {label:'Bank', group:'cash'}, cash: {label:'Cash', group:'cash'}, ewallet: {label:'E-Wallet', group:'cash'},
+  investment: {label:'Investasi', group:'invest'}, receivable: {label:'Piutang (orang)', group:'recv'},
+};
+const GROUPS = {cash:'Kas & Bank', invest:'Investasi', recv:'Piutang'};
+
+/* ================= kalkulasi ================= */
+function balances() {
+  const b = {};
+  S.accounts.forEach(a => b[a.id] = +a.opening || 0);
+  S.tx.forEach(t => {
+    if (t.type === 'income') { if (t.acc in b) b[t.acc] += t.amount; }
+    else if (t.type === 'expense') { if (t.acc in b) b[t.acc] -= t.amount; }
+    else { if (t.acc in b) b[t.acc] -= t.amount; if (t.to in b) b[t.to] += t.amount; }
+  });
+  return b;
+}
+// nilai aktual = nilai pasar terakhir + setoran/penarikan sejak update
+function actualVal(a, b) {
+  return (a.type === 'investment' && a.market != null) ? a.market + (b[a.id] - a.marketBase) : b[a.id];
+}
+function val(a, b, m = mode) { return m === 'actual' ? actualVal(a, b) : b[a.id]; }
+
+function totals(m = mode) {
+  const b = balances(), r = {cash:0, invest:0, recv:0, total:0};
+  S.accounts.forEach(a => { const v = val(a, b, m); r[ACC_TYPES[a.type].group] += v; r.total += v; });
+  return r;
+}
+const inMonth = (t, m) => t.date.slice(0, 7) === m;
+const monthIncome = m => S.tx.filter(t => t.type === 'income' && inMonth(t, m)).reduce((s, t) => s + t.amount, 0);
+const monthExpense = m => S.tx.filter(t => t.type === 'expense' && inMonth(t, m)).reduce((s, t) => s + t.amount, 0);
+function spendByCat(m) {
+  const r = {};
+  S.tx.forEach(t => { if (inMonth(t, m) && (t.type === 'expense' || t.type === 'transfer') && t.cat) r[t.cat] = (r[t.cat] || 0) + t.amount; });
+  return r;
+}
+const accName = id => (S.accounts.find(a => a.id === id) || {name: '(dihapus)'}).name;
+const catOf = id => S.categories.find(c => c.id === id);
+
+/* ================= transaksi berulang ================= */
+function advance(r) {
+  if (r.freq === 'daily') return addDays(r.next, 1);
+  if (r.freq === 'weekly') return addDays(r.next, 7);
+  if (r.freq === 'yearly') return addMonths(r.next, 12, r.day);
+  return addMonths(r.next, 1, r.day);
+}
+
+/* ================= UI dasar ================= */
+const NAV = [['dashboard','Dashboard'],['transaksi','Transaksi'],['akun','Akun'],['budget','Budget'],['berulang','Berulang'],['setting','Pengaturan']];
+function go(v) { view = v; render(); window.scrollTo(0, 0); }
+function setMode(m) { mode = m; localStorage.setItem('keuangan_mode', m); render(); }
+function shift(n) { month = addMonths(month + '-01', n, 1).slice(0, 7); render(); }
+function openModal(html) { $('#modalBox').innerHTML = html; $('#modal').classList.remove('hidden'); $('#modal').classList.add('flex'); }
+function closeModal() { $('#modal').classList.add('hidden'); $('#modal').classList.remove('flex'); }
+$('#modal').addEventListener('mousedown', e => { if (e.target.id === 'modal') closeModal(); });
+
+const inp = 'w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white';
+const btn = 'text-sm font-medium px-3 py-1.5 rounded-lg';
+const btnP = btn + ' bg-indigo-600 hover:bg-indigo-700 text-white';
+const btnG = btn + ' bg-slate-100 hover:bg-slate-200 text-slate-700';
+const card = 'bg-white rounded-xl border border-slate-200 p-4';
+const field = (label, html) => `<label class="block mb-3"><span class="block text-xs font-medium text-slate-500 mb-1">${label}</span>${html}</label>`;
+const monthNav = () => `<div class="flex items-center gap-2 mb-4">
+  <button onclick="shift(-1)" class="${btnG}">←</button>
+  <div class="font-semibold w-44 text-center capitalize">${monthLabel(month)}</div>
+  <button onclick="shift(1)" class="${btnG}">→</button></div>`;
+const signCls = n => n < 0 ? 'text-rose-600' : 'text-emerald-600';
+const signed = n => (n > 0 ? '+' : '') + fmt(n);
+
+function render() {
+  $('#hdr').classList.toggle('hidden', !(S && user));
+  if (!S) { $('#app').innerHTML = '<p class="text-slate-400 text-center py-10">Memuat…</p>'; return; }
+  $('#modeToggle').innerHTML = [['book','Modal tersimpan'],['actual','Nilai aktual']].map(([k, l]) =>
+    `<button onclick="setMode('${k}')" class="px-3 py-1 rounded-md ${mode === k ? 'bg-white shadow text-indigo-600' : 'text-slate-500'}">${l}</button>`).join('');
+  renderUserMenu();
+  $('#nav').innerHTML = NAV.map(([k, l]) =>
+    `<button onclick="go('${k}')" class="px-3 py-2 whitespace-nowrap border-b-2 ${view === k ? 'border-indigo-600 text-indigo-600 font-medium' : 'border-transparent text-slate-500 hover:text-slate-800'}">${l}</button>`).join('');
+  $('#app').innerHTML = ({dashboard, transaksi, akun, budget, berulang, setting})[view]();
+}
+
+/* ================= Dashboard ================= */
+function dashboard() {
+  if (!S.accounts.length) return `<div class="${card} text-center py-10">
+    <p class="text-slate-500 mb-3">Belum ada akun. Mulai dengan menambah akun (bank, cash, Stockbit, Bibit, dll).</p>
+    <button onclick="go('akun');accForm()" class="${btnP}">+ Tambah akun</button></div>`;
+  const tb = totals('book'), ta = totals('actual'), t = totals();
+  const inc = monthIncome(month), exp = monthExpense(month);
+  const incBy = {};
+  S.tx.filter(x => x.type === 'income' && inMonth(x, month)).forEach(x => incBy[x.itype || 'Lainnya'] = (incBy[x.itype || 'Lainnya'] || 0) + x.amount);
+  const pl = ta.invest - tb.invest;
+  return `${monthNav()}
+  <div class="${card} mb-4 bg-gradient-to-br from-indigo-600 to-violet-600 text-white border-0">
+    <div class="text-xs opacity-80">Total kekayaan · ${mode === 'book' ? 'modal tersimpan' : 'nilai aktual'}</div>
+    <div class="text-3xl font-bold num mt-1">${fmt(t.total)}</div>
+    <div class="grid grid-cols-3 gap-3 mt-4 text-sm">
+      ${Object.keys(GROUPS).map(g => `<div><div class="text-xs opacity-80">${GROUPS[g]}</div><div class="font-semibold num">${fmt(t[g])}</div></div>`).join('')}
+    </div>
+  </div>
+  <div class="grid sm:grid-cols-3 gap-4 mb-4">
+    <div class="${card}"><div class="text-xs text-slate-500">Pemasukan bulan ini</div><div class="text-xl font-bold text-emerald-600 num">${fmt(inc)}</div></div>
+    <div class="${card}"><div class="text-xs text-slate-500">Pengeluaran bulan ini</div><div class="text-xl font-bold text-rose-600 num">${fmt(exp)}</div></div>
+    <div class="${card}"><div class="text-xs text-slate-500">Selisih</div><div class="text-xl font-bold num ${signCls(inc - exp)}">${signed(inc - exp)}</div></div>
+  </div>
+  <div class="grid md:grid-cols-2 gap-4 mb-4">
+    <div class="${card}">
+      <h3 class="font-semibold mb-3">Portofolio investasi</h3>
+      <div class="grid grid-cols-2 gap-3 text-sm">
+        <div><div class="text-xs text-slate-500">Modal tersimpan</div><div class="font-semibold num">${fmt(tb.invest)}</div></div>
+        <div><div class="text-xs text-slate-500">Nilai aktual</div><div class="font-semibold num">${fmt(ta.invest)}</div></div>
+      </div>
+      <div class="mt-3 text-sm">Untung/rugi: <b class="num ${signCls(pl)}">${signed(pl)}</b>
+        ${tb.invest ? `<span class="${signCls(pl)}">(${(pl / tb.invest * 100).toFixed(1)}%)</span>` : ''}</div>
+    </div>
+    <div class="${card}">
+      <h3 class="font-semibold mb-3">Pemasukan per jenis</h3>
+      ${Object.keys(incBy).length ? Object.entries(incBy).map(([k, v]) =>
+        `<div class="flex justify-between text-sm py-1"><span>${esc(k)}</span><b class="num">${fmt(v)}</b></div>`).join('')
+        : '<p class="text-sm text-slate-400">Belum ada pemasukan bulan ini.</p>'}
+    </div>
+  </div>
+  <div class="${card}">
+    <div class="flex items-center justify-between mb-3"><h3 class="font-semibold">Budget bulan ini</h3><button onclick="go('budget')" class="text-xs text-indigo-600">Detail →</button></div>
+    ${budgetBars()}
+  </div>
+  ${piutangCard()}`;
+}
+function piutangCard() {
+  const b = balances(), list = S.accounts.filter(a => a.type === 'receivable' && Math.abs(b[a.id]) > 0.5);
+  if (!list.length) return '';
+  return `<div class="${card} mt-4"><h3 class="font-semibold mb-3">Piutang aktif</h3>
+    ${list.map(a => `<div class="flex justify-between text-sm py-1"><span>${esc(a.name)}</span><b class="num">${fmt(b[a.id])}</b></div>`).join('')}</div>`;
+}
+
+/* ================= Budget ================= */
+function budgetCalc() {
+  const base = S.budgetBase[month] > 0 ? S.budgetBase[month] : monthIncome(month);
+  const sp = spendByCat(month);
+  const rows = S.buckets.map(bk => {
+    const cats = S.categories.filter(c => c.bucket === bk.id);
+    const spent = cats.reduce((s, c) => s + (sp[c.id] || 0), 0);
+    const alloc = base * bk.pct / 100;
+    return {bk, cats, spent, alloc, left: alloc - spent, sp};
+  });
+  return {base, rows, sp};
+}
+function bar(spent, alloc) {
+  const p = alloc > 0 ? spent / alloc * 100 : (spent > 0 ? 100 : 0);
+  const c = p > 100 ? 'bg-rose-500' : p > 80 ? 'bg-amber-500' : 'bg-emerald-500';
+  return `<div class="h-2 bg-slate-100 rounded-full overflow-hidden"><div class="${c} h-full" style="width:${Math.min(p, 100)}%"></div></div>`;
+}
+function budgetBars() {
+  const {base, rows} = budgetCalc();
+  if (!base) return '<p class="text-sm text-slate-400">Belum ada pemasukan / acuan budget bulan ini.</p>';
+  return rows.map(r => `<div class="mb-3 last:mb-0">
+    <div class="flex justify-between text-sm mb-1"><span>${esc(r.bk.name)} <span class="text-slate-400">${r.bk.pct}%</span></span>
+    <span class="num text-slate-600">${fmt(r.spent)} / ${fmt(r.alloc)}</span></div>${bar(r.spent, r.alloc)}</div>`).join('');
+}
+function budget() {
+  const {base, rows, sp} = budgetCalc();
+  const sum = S.buckets.reduce((s, b) => s + b.pct, 0);
+  const manual = S.budgetBase[month] > 0;
+  return `${monthNav()}
+  <div class="${card} mb-4">
+    <div class="flex flex-wrap items-end gap-3">
+      <div><div class="text-xs text-slate-500">Dasar budget ${manual ? '(manual)' : '(pemasukan aktual)'}</div>
+        <div class="text-2xl font-bold num">${fmt(base)}</div></div>
+      <div class="ml-auto flex items-end gap-2">
+        <input id="baseIn" type="number" placeholder="Set manual" value="${manual ? S.budgetBase[month] : ''}" class="${inp} w-40">
+        <button onclick="setBase()" class="${btnP}">Simpan</button>
+        ${manual ? `<button onclick="clearBase()" class="${btnG}">Reset</button>` : ''}
+      </div>
+    </div>
+    <p class="text-xs text-slate-400 mt-2">Kosongkan = pakai total pemasukan bulan ini. Isi manual kalau mau budget berdasarkan gaji yang direncanakan.</p>
+    ${sum !== 100 ? `<p class="text-xs text-amber-600 mt-1">⚠ Total persentase bucket ${sum}% (bukan 100%). Ubah di Pengaturan.</p>` : ''}
+  </div>
+  ${rows.map(r => `<div class="${card} mb-3">
+    <div class="flex justify-between items-baseline mb-2">
+      <h3 class="font-semibold">${esc(r.bk.name)} <span class="text-slate-400 font-normal">${r.bk.pct}%</span></h3>
+      <div class="text-sm num">Sisa <b class="${signCls(r.left)}">${fmt(r.left)}</b></div></div>
+    ${bar(r.spent, r.alloc)}
+    <div class="flex justify-between text-xs text-slate-500 mt-1 num"><span>Terpakai ${fmt(r.spent)}</span><span>Alokasi ${fmt(r.alloc)}</span></div>
+    ${r.cats.length ? `<div class="mt-3 border-t pt-2">${r.cats.map(c => `<div class="flex justify-between text-sm py-0.5">
+      <span class="text-slate-600">${esc(c.name)}</span><span class="num">${fmt(sp[c.id] || 0)}</span></div>`).join('')}</div>` : ''}
+  </div>`).join('')}
+  <p class="text-xs text-slate-400">Transfer ke akun investasi dengan kategori bucket Goal ikut dihitung sebagai pemakaian budget.</p>`;
+}
+function setBase() {
+  const v = +$('#baseIn').value;
+  return act(async () => {
+    if (v > 0) await api('PUT', '/api/budget-base/' + month, {amount: v}); else await api('DELETE', '/api/budget-base/' + month);
+    await reload();
+  });
+}
+function clearBase() { return act(async () => { await api('DELETE', '/api/budget-base/' + month); await reload(); }); }
+
+/* ================= Akun ================= */
+function akun() {
+  const b = balances();
+  const sections = Object.keys(GROUPS).map(g => {
+    const list = S.accounts.filter(a => ACC_TYPES[a.type].group === g);
+    if (!list.length) return '';
+    return `<h3 class="font-semibold text-slate-500 text-sm mt-5 mb-2">${GROUPS[g]} · <span class="num">${fmt(list.reduce((s, a) => s + val(a, b), 0))}</span></h3>
+    <div class="grid sm:grid-cols-2 gap-3">${list.map(a => accCard(a, b)).join('')}</div>`;
+  }).join('');
+  return `<div class="flex items-center justify-between"><h2 class="font-bold text-lg">Akun</h2>
+    <button onclick="accForm()" class="${btnP}">+ Akun</button></div>
+    ${sections || '<p class="text-slate-400 mt-4">Belum ada akun.</p>'}`;
+}
+function accCard(a, b) {
+  const t = ACC_TYPES[a.type], book = b[a.id];
+  let body = `<div class="text-xl font-bold num">${fmt(book)}</div>`, actions = '';
+  if (a.type === 'investment') {
+    const act = actualVal(a, b), pl = act - book;
+    body = `<div class="grid grid-cols-2 gap-2 mt-1">
+      <div><div class="text-xs text-slate-500">Modal</div><div class="font-semibold num ${mode === 'book' ? '' : 'text-slate-500'}">${fmt(book)}</div></div>
+      <div><div class="text-xs text-slate-500">Aktual</div><div class="font-semibold num ${mode === 'actual' ? '' : 'text-slate-500'}">${fmt(act)}</div></div></div>
+      <div class="text-xs mt-1 ${signCls(pl)} num">${a.market != null ? signed(pl) + (book ? ' (' + (pl / book * 100).toFixed(1) + '%)' : '') : '<span class="text-slate-400">Nilai aktual belum diisi</span>'}</div>
+      ${a.market != null ? `<div class="text-[10px] text-slate-400">update nilai: ${a.marketDate}</div>` : ''}`;
+    actions = `<button onclick="marketForm('${a.id}')" class="${btnG}">Update nilai aktual</button>`;
+  } else if (a.type === 'receivable') {
+    body = `<div class="text-xl font-bold num ${book > 0 ? 'text-amber-600' : ''}">${fmt(book)}</div><div class="text-xs text-slate-400">${book > 0 ? 'masih berhutang ke kamu' : book < 0 ? 'kamu yang berhutang' : 'lunas'}</div>`;
+    actions = `<button onclick="txForm({preset:{type:'transfer',to:'${a.id}'}})" class="${btnG}">Pinjamkan</button>
+      <button onclick="txForm({preset:{type:'transfer',acc:'${a.id}',amount:${Math.max(book, 0)}}})" class="${btnG}">Terima bayar</button>`;
+  }
+  return `<div class="${card}">
+    <div class="flex justify-between"><div class="font-medium">${esc(a.name)}</div>
+      <span class="text-[10px] bg-slate-100 text-slate-500 rounded px-1.5 py-0.5 h-fit">${t.label}</span></div>
+    ${body}
+    <div class="flex flex-wrap gap-2 mt-3">${actions}
+      <button onclick="accForm('${a.id}')" class="${btnG}">Edit</button></div></div>`;
+}
+function accForm(id) {
+  const a = S.accounts.find(x => x.id === id) || {type: 'bank', name: '', opening: 0};
+  openModal(`<h3 class="font-bold mb-4">${id ? 'Edit' : 'Tambah'} akun</h3>
+    ${field('Nama (untuk piutang: nama orangnya)', `<input id="a_name" class="${inp}" value="${esc(a.name)}" placeholder="BCA, Cash, Stockbit, ABC…">`)}
+    ${field('Jenis', `<select id="a_type" class="${inp}">${Object.entries(ACC_TYPES).map(([k, v]) => `<option value="${k}" ${a.type === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select>`)}
+    ${field('Saldo awal', `<input id="a_open" type="number" class="${inp}" value="${a.opening || 0}">`)}
+    <div class="flex gap-2 mt-4">
+      <button onclick="saveAcc('${id || ''}')" class="${btnP}">Simpan</button>
+      <button onclick="closeModal()" class="${btnG}">Batal</button>
+      ${id ? `<button onclick="delAcc('${id}')" class="${btn} text-rose-600 ml-auto">Hapus</button>` : ''}</div>`);
+}
+function saveAcc(id) {
+  const name = $('#a_name').value.trim(); if (!name) return alert('Nama wajib diisi');
+  const o = {name, type: $('#a_type').value, opening: +$('#a_open').value || 0};
+  return act(async () => {
+    if (id) await api('PUT', '/api/accounts/' + id, {...S.accounts.find(a => a.id === id), ...o}); else await api('POST', '/api/accounts', o);
+    closeModal(); await reload();
+  });
+}
+function delAcc(id) {
+  if (S.tx.some(t => t.acc === id || t.to === id) || S.recurring.some(r => r.acc === id || r.to === id))
+    return alert('Akun masih punya transaksi. Hapus/pindahkan transaksinya dulu.');
+  if (!confirm('Hapus akun ini?')) return;
+  return act(async () => { await api('DELETE', '/api/accounts/' + id); closeModal(); await reload(); });
+}
+function marketForm(id) {
+  const a = S.accounts.find(x => x.id === id), b = balances();
+  openModal(`<h3 class="font-bold mb-1">Update nilai aktual · ${esc(a.name)}</h3>
+    <p class="text-xs text-slate-500 mb-4">Modal tersimpan: <b>${fmt(b[id])}</b>. Isi total nilai portofolio sekarang (lihat di aplikasi ${esc(a.name)}).</p>
+    ${field('Nilai aktual sekarang', `<input id="m_val" type="number" class="${inp}" value="${a.market != null ? Math.round(actualVal(a, b)) : ''}">`)}
+    <div class="flex gap-2 mt-4"><button onclick="saveMarket('${id}')" class="${btnP}">Simpan</button>
+    <button onclick="closeModal()" class="${btnG}">Batal</button></div>`);
+}
+function saveMarket(id) {
+  const v = $('#m_val').value; if (v === '') return alert('Isi nilainya');
+  const a = S.accounts.find(x => x.id === id);
+  const upd = {...a, market: +v, marketBase: balances()[id], marketDate: today()};
+  return act(async () => { await api('PUT', '/api/accounts/' + id, upd); closeModal(); await reload(); });
+}
+
+/* ================= Transaksi ================= */
+function transaksi() {
+  let list = S.tx.filter(t => inMonth(t, month));
+  if (filt.acc) list = list.filter(t => t.acc === filt.acc || t.to === filt.acc);
+  if (filt.type) list = list.filter(t => t.type === filt.type);
+  list.sort((a, b) => b.date.localeCompare(a.date));
+  const byDay = {}; list.forEach(t => (byDay[t.date] = byDay[t.date] || []).push(t));
+  return `${monthNav()}
+  <div class="flex gap-2 mb-4">
+    <select class="${inp} w-auto" onchange="filt.acc=this.value;render()"><option value="">Semua akun</option>
+      ${S.accounts.map(a => `<option value="${a.id}" ${filt.acc === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>
+    <select class="${inp} w-auto" onchange="filt.type=this.value;render()">
+      ${[['', 'Semua jenis'], ['expense', 'Pengeluaran'], ['income', 'Pemasukan'], ['transfer', 'Transfer']].map(([k, l]) => `<option value="${k}" ${filt.type === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+  </div>
+  ${Object.keys(byDay).length ? Object.entries(byDay).map(([d, ts]) => `<div class="mb-4">
+    <div class="text-xs font-medium text-slate-500 mb-1">${dateLabel(d)}</div>
+    <div class="${card} !p-0 divide-y">${ts.map(txRow).join('')}</div></div>`).join('')
+    : '<p class="text-slate-400 text-center py-10">Tidak ada transaksi.</p>'}`;
+}
+function txRow(t) {
+  const c = catOf(t.cat);
+  let title, sub, amt, cls;
+  if (t.type === 'income') { title = t.itype || 'Pemasukan'; sub = accName(t.acc); amt = '+' + fmt(t.amount); cls = 'text-emerald-600'; }
+  else if (t.type === 'expense') { title = c ? c.name : 'Pengeluaran'; sub = accName(t.acc); amt = '-' + fmt(t.amount); cls = 'text-rose-600'; }
+  else { title = 'Transfer' + (c ? ' · ' + c.name : ''); sub = accName(t.acc) + ' → ' + accName(t.to); amt = fmt(t.amount); cls = 'text-slate-600'; }
+  return `<div class="flex items-center gap-3 px-4 py-2.5 hover:bg-slate-50 cursor-pointer" onclick="txForm({id:'${t.id}'})">
+    <div class="flex-1 min-w-0"><div class="text-sm font-medium truncate">${esc(title)} ${t.rid ? '<span title="berulang" class="text-xs">🔁</span>' : ''}</div>
+    <div class="text-xs text-slate-500 truncate">${esc(sub)}${t.note ? ' · ' + esc(t.note) : ''}</div></div>
+    <div class="num font-semibold text-sm ${cls}">${amt}</div></div>`;
+}
+
+/* ---- form transaksi (juga dipakai untuk template berulang) ---- */
+let formState = {};
+function txForm(opts = {}) {
+  if (!S.accounts.length) { alert('Tambah akun dulu.'); go('akun'); return accForm(); }
+  const rec = !!opts.rec;
+  const src = opts.id ? (rec ? S.recurring : S.tx).find(x => x.id === opts.id) : null;
+  const t = src || {type: 'expense', date: today(), amount: '', acc: S.accounts[0].id, to: '', cat: '', itype: S.incomeTypes[0], note: '', freq: 'monthly', ...(opts.preset || {})};
+  formState = {rec, id: opts.id, type: t.type};
+  const accOpts = sel => S.accounts.map(a => `<option value="${a.id}" ${sel === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
+  const catOpts = `<option value="">— tanpa kategori —</option>` + S.buckets.map(bk =>
+    `<optgroup label="${esc(bk.name)}">${S.categories.filter(c => c.bucket === bk.id).map(c => `<option value="${c.id}" ${t.cat === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>`).join('');
+  const typeBtn = (k, l) => `<button type="button" data-t="${k}" onclick="setType('${k}')" class="flex-1 py-1.5 text-sm rounded-md"></button>`;
+  openModal(`<h3 class="font-bold mb-4">${rec ? (opts.id ? 'Edit' : 'Tambah') + ' transaksi berulang' : (opts.id ? 'Edit transaksi' : 'Transaksi baru')}</h3>
+    <div class="flex bg-slate-100 rounded-lg p-0.5 mb-4" id="typeTabs">
+      ${[['expense', 'Pengeluaran'], ['income', 'Pemasukan'], ['transfer', 'Transfer']].map(([k, l]) => `<button type="button" data-t="${k}" onclick="setType('${k}')" class="flex-1 py-1.5 text-sm rounded-md">${l}</button>`).join('')}</div>
+    <div class="grid grid-cols-2 gap-3">
+      ${field(rec ? 'Mulai tanggal' : 'Tanggal', `<input id="f_date" type="date" class="${inp}" value="${rec && src ? src.next : t.date}">`)}
+      ${field('Jumlah', `<input id="f_amount" type="number" min="0" class="${inp}" value="${t.amount}">`)}
+    </div>
+    ${field('<span id="lblAcc">Akun</span>', `<select id="f_acc" class="${inp}">${accOpts(t.acc)}</select>`)}
+    <div data-for="transfer">${field('Ke akun (untuk pinjam ke orang: pilih akun orangnya)', `<select id="f_to" class="${inp}"><option value="">—</option>${accOpts(t.to)}</select>`)}</div>
+    <div data-for="expense transfer">${field('Kategori / pos budget <span id="catHint" class="text-slate-400"></span>', `<select id="f_cat" class="${inp}">${catOpts}</select>`)}</div>
+    <div data-for="income">${field('Jenis pemasukan', `<select id="f_itype" class="${inp}">${S.incomeTypes.map(i => `<option ${t.itype === i ? 'selected' : ''}>${esc(i)}</option>`).join('')}</select>`)}</div>
+    ${field('Catatan', `<input id="f_note" class="${inp}" value="${esc(t.note)}">`)}
+    ${rec ? field('Frekuensi', freqSelect(t.freq)) : (opts.id ? '' : `
+      <label class="flex items-center gap-2 text-sm mb-2"><input id="f_rep" type="checkbox" onchange="$('#repBox').classList.toggle('hidden',!this.checked)"> Jadikan berulang</label>
+      <div id="repBox" class="hidden">${field('Frekuensi', freqSelect('monthly'))}</div>`)}
+    <div class="flex gap-2 mt-4">
+      <button onclick="saveTx()" class="${btnP}">Simpan</button>
+      <button onclick="closeModal()" class="${btnG}">Batal</button>
+      ${opts.id ? `<button onclick="delTx()" class="${btn} text-rose-600 ml-auto">Hapus</button>` : ''}</div>`);
+  setType(t.type);
+}
+const freqSelect = f => `<select id="f_freq" class="${inp}">${[['daily', 'Harian'], ['weekly', 'Mingguan'], ['monthly', 'Bulanan'], ['yearly', 'Tahunan']].map(([k, l]) => `<option value="${k}" ${f === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+function setType(k) {
+  formState.type = k;
+  document.querySelectorAll('#typeTabs button').forEach(b => b.className = 'flex-1 py-1.5 text-sm rounded-md ' + (b.dataset.t === k ? 'bg-white shadow text-indigo-600 font-medium' : 'text-slate-500'));
+  document.querySelectorAll('[data-for]').forEach(el => el.classList.toggle('hidden', !el.dataset.for.split(' ').includes(k)));
+  $('#lblAcc').textContent = k === 'transfer' ? 'Dari akun' : k === 'income' ? 'Masuk ke akun' : 'Dibayar dari akun';
+  $('#catHint').textContent = k === 'transfer' ? '(opsional — mis. Goal untuk setor investasi)' : '';
+}
+function saveTx() {
+  const type = formState.type, amount = +$('#f_amount').value, acc = $('#f_acc').value, date = $('#f_date').value;
+  if (!(amount > 0)) return alert('Jumlah harus > 0');
+  if (!date) return alert('Tanggal wajib');
+  const o = {type, amount, acc, to: '', cat: '', itype: '', note: $('#f_note').value.trim()};
+  if (type === 'transfer') { o.to = $('#f_to').value; if (!o.to) return alert('Pilih akun tujuan'); if (o.to === acc) return alert('Akun asal dan tujuan sama'); }
+  if (type !== 'income') o.cat = $('#f_cat').value;
+  if (type === 'income') o.itype = $('#f_itype').value;
+
+  const fs = formState;
+  const rep = !fs.rec && !fs.id && $('#f_rep') && $('#f_rep').checked;
+  const freq = (fs.rec || rep) ? $('#f_freq').value : null;
+  return act(async () => {
+    if (fs.rec) {
+      const r = {...o, freq, next: date, day: parse(date).d, active: true};
+      if (fs.id) { const old = S.recurring.find(x => x.id === fs.id); await api('PUT', '/api/recurring/' + fs.id, {...old, ...r, active: old.active}); }
+      else await api('POST', '/api/recurring', r);
+    } else if (fs.id) {
+      await api('PUT', '/api/transactions/' + fs.id, {...S.tx.find(x => x.id === fs.id), ...o, date});
+    } else if (rep) {
+      const r = {id: uid(), ...o, freq, day: parse(date).d, active: true};
+      r.next = advance({...r, next: date});
+      await api('POST', '/api/transactions', {...o, date, rid: r.id});
+      await api('POST', '/api/recurring', r);
+    } else {
+      await api('POST', '/api/transactions', {...o, date});
+    }
+    closeModal(); await reload();
+  });
+}
+function delTx() {
+  if (!confirm('Hapus?')) return;
+  const fs = formState;
+  return act(async () => { await api('DELETE', (fs.rec ? '/api/recurring/' : '/api/transactions/') + fs.id); closeModal(); await reload(); });
+}
+
+/* ================= Berulang ================= */
+function berulang() {
+  const FL = {daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan', yearly: 'Tahunan'};
+  return `<div class="flex items-center justify-between mb-4"><h2 class="font-bold text-lg">Transaksi berulang</h2>
+    <button onclick="txForm({rec:true})" class="${btnP}">+ Berulang</button></div>
+  <p class="text-xs text-slate-500 mb-3">Transaksi dibuat otomatis saat aplikasi dibuka, sampai tanggal hari ini (termasuk yang terlewat).</p>
+  ${S.recurring.length ? `<div class="${card} !p-0 divide-y">${S.recurring.map(r => {
+    const c = catOf(r.cat);
+    const title = r.type === 'income' ? r.itype : r.type === 'expense' ? (c ? c.name : 'Pengeluaran') : 'Transfer';
+    const sub = r.type === 'transfer' ? accName(r.acc) + ' → ' + accName(r.to) : accName(r.acc);
+    return `<div class="flex items-center gap-3 px-4 py-3 ${r.active ? '' : 'opacity-50'}">
+      <div class="flex-1 min-w-0 cursor-pointer" onclick="txForm({rec:true,id:'${r.id}'})">
+        <div class="text-sm font-medium">${esc(title)} · ${FL[r.freq]}</div>
+        <div class="text-xs text-slate-500">${esc(sub)}${r.note ? ' · ' + esc(r.note) : ''} · berikutnya ${r.next}</div></div>
+      <div class="num font-semibold text-sm ${r.type === 'income' ? 'text-emerald-600' : r.type === 'expense' ? 'text-rose-600' : ''}">${fmt(r.amount)}</div>
+      <button onclick="toggleRec('${r.id}')" class="${btnG}">${r.active ? 'Jeda' : 'Aktifkan'}</button></div>`;
+  }).join('')}</div>` : '<p class="text-slate-400 text-center py-10">Belum ada.</p>'}`;
+}
+function toggleRec(id) { const r = S.recurring.find(x => x.id === id); return act(async () => { await api('PUT', '/api/recurring/' + id, {...r, active: !r.active}); await reload(); }); }
+
+/* ================= Pengaturan ================= */
+function setting() {
+  const sum = S.buckets.reduce((s, b) => s + b.pct, 0);
+  return `<div class="${card} mb-4"><h3 class="font-semibold mb-1">Bucket budget</h3>
+    <p class="text-xs ${sum === 100 ? 'text-slate-500' : 'text-amber-600'} mb-3">Total ${sum}% ${sum === 100 ? '✓' : '(harus 100%)'}</p>
+    ${S.buckets.map(b => `<div class="flex gap-2 mb-2 items-center">
+      <input class="${inp}" value="${esc(b.name)}" onchange="editBucket('${b.id}','name',this.value)">
+      <input type="number" class="${inp} !w-24" value="${b.pct}" onchange="editBucket('${b.id}','pct',+this.value)"><span class="text-sm">%</span>
+      <button onclick="delBucket('${b.id}')" class="text-rose-500 text-sm px-2">✕</button></div>`).join('')}
+    <button onclick="addBucket()" class="${btnG} mt-1">+ Bucket</button></div>
+
+  <div class="${card} mb-4"><h3 class="font-semibold mb-3">Kategori</h3>
+    ${S.categories.map(c => `<div class="flex gap-2 mb-2 items-center">
+      <input class="${inp}" value="${esc(c.name)}" onchange="editCat('${c.id}','name',this.value)">
+      <select class="${inp} !w-36" onchange="editCat('${c.id}','bucket',this.value)">${S.buckets.map(b => `<option value="${b.id}" ${c.bucket === b.id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select>
+      <button onclick="delCat('${c.id}')" class="text-rose-500 text-sm px-2">✕</button></div>`).join('')}
+    <button onclick="addCat()" class="${btnG} mt-1">+ Kategori</button></div>
+
+  <div class="${card} mb-4"><h3 class="font-semibold mb-3">Jenis pemasukan</h3>
+    <div class="flex flex-wrap gap-2 mb-3">${S.incomeTypes.map((i, ix) => `<span class="bg-slate-100 rounded-full pl-3 pr-2 py-1 text-sm">${esc(i)} <button onclick="delIType(${ix})" class="text-rose-500 ml-1">✕</button></span>`).join('')}</div>
+    <button onclick="addIType()" class="${btnG}">+ Jenis</button></div>
+
+  <div class="${card} mb-4"><h3 class="font-semibold mb-3">Data</h3>
+    <div class="flex flex-wrap gap-2">
+      <button onclick="exportData()" class="${btnG}">Export JSON</button>
+      <label class="${btnG} cursor-pointer">Import JSON<input type="file" accept=".json" class="hidden" onchange="importData(this)"></label>
+      <button onclick="resetAll()" class="${btn} text-rose-600">Reset semua</button></div>
+    <p class="text-xs text-slate-400 mt-2">Data tersimpan di server. Export berkala sebagai backup.</p></div>
+
+  <div class="${card}"><h3 class="font-semibold mb-1">Akun</h3>
+    <p class="text-sm text-slate-500 mb-4">Email: <b class="text-slate-800">${esc(user && user.email)}</b></p>
+    <form onsubmit="return changePw(event)" class="mb-5 max-w-sm" novalidate>
+      <h4 class="text-sm font-medium mb-2">Ganti password</h4>
+      ${field('Password lama', `<input id="pw_cur" type="password" autocomplete="current-password" class="${inp}">`)}
+      ${field('Password baru (min. 8 karakter)', `<input id="pw_new" type="password" autocomplete="new-password" class="${inp}">`)}
+      ${field('Konfirmasi password baru', `<input id="pw_new2" type="password" autocomplete="new-password" class="${inp}">`)}
+      <p id="pw_msg" class="text-sm mb-2 hidden"></p>
+      <button id="pw_btn" class="${btnP} disabled:opacity-50">Ganti password</button>
+    </form>
+    <form onsubmit="return delAccount(event)" class="border-t pt-4 max-w-sm" novalidate>
+      <h4 class="text-sm font-medium text-rose-600 mb-1">Hapus akun &amp; semua data</h4>
+      <p class="text-xs text-slate-500 mb-2">Akun dan seluruh datamu dihapus permanen. Ketik password untuk konfirmasi.</p>
+      <input id="del_pw" type="password" autocomplete="current-password" placeholder="Password" class="${inp} mb-2">
+      <p id="del_msg" class="text-sm mb-2 text-rose-600 hidden"></p>
+      <button id="del_btn" class="${btn} bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-50">Hapus akun &amp; semua data</button>
+    </form></div>`;
+}
+function setMsg(id, text, ok) {
+  const el = $('#' + id); if (!el) return;
+  el.textContent = text || ''; el.classList.toggle('hidden', !text);
+  el.classList.toggle('text-rose-600', !ok); el.classList.toggle('text-emerald-600', !!ok);
+}
+async function changePw(ev) {
+  ev.preventDefault();
+  const cur = $('#pw_cur').value, nw = $('#pw_new').value, nw2 = $('#pw_new2').value;
+  if (!cur) return setMsg('pw_msg', 'Password lama wajib diisi'), false;
+  if (nw.length < 8) return setMsg('pw_msg', 'Password baru minimal 8 karakter'), false;
+  if (nw !== nw2) return setMsg('pw_msg', 'Konfirmasi password tidak cocok'), false;
+  setMsg('pw_msg', ''); $('#pw_btn').disabled = true;
+  try {
+    await api('POST', '/api/auth/password', {current: cur, new: nw});
+    ['pw_cur', 'pw_new', 'pw_new2'].forEach(i => $('#' + i).value = '');
+    setMsg('pw_msg', 'Password berhasil diganti', true);
+  } catch (e) { if (!e.expired) setMsg('pw_msg', e.message); }
+  finally { const b = $('#pw_btn'); if (b) b.disabled = false; }
+  return false;
+}
+async function delAccount(ev) {
+  ev.preventDefault();
+  const pw = $('#del_pw').value;
+  if (!pw) return setMsg('del_msg', 'Ketik password untuk konfirmasi'), false;
+  if (!confirm('Hapus akun dan SEMUA data secara permanen? Tidak bisa dibatalkan.')) return false;
+  setMsg('del_msg', ''); $('#del_btn').disabled = true;
+  try {
+    await api('DELETE', '/api/auth/account', {password: pw});
+    showAuth('Akun dan semua data telah dihapus', 'login');
+  } catch (e) { if (!e.expired) setMsg('del_msg', e.message); }
+  finally { const b = $('#del_btn'); if (b) b.disabled = false; }
+  return false;
+}
+function editBucket(id, k, v) { const b = S.buckets.find(b => b.id === id); return act(async () => { await api('PUT', '/api/buckets/' + id, {...b, [k]: v}); await reload(); }); }
+function addBucket() { const n = prompt('Nama bucket?'); if (n) return act(async () => { await api('POST', '/api/buckets', {name: n, pct: 0}); await reload(); }); }
+function delBucket(id) {
+  if (S.categories.some(c => c.bucket === id)) return alert('Masih ada kategori di bucket ini.');
+  return act(async () => { await api('DELETE', '/api/buckets/' + id); await reload(); });
+}
+function editCat(id, k, v) { const c = catOf(id); return act(async () => { await api('PUT', '/api/categories/' + id, {...c, [k]: v}); await reload(); }); }
+function addCat() { const n = prompt('Nama kategori?'); if (n) return act(async () => { await api('POST', '/api/categories', {name: n, bucket: S.buckets[0].id}); await reload(); }); }
+function delCat(id) { return act(async () => { await api('DELETE', '/api/categories/' + id); await reload(); }); }
+function addIType() { const n = prompt('Nama jenis pemasukan?'); if (n) return act(async () => { await api('PUT', '/api/income-types', [...S.incomeTypes, n]); await reload(); }); }
+function delIType(i) { return act(async () => { await api('PUT', '/api/income-types', S.incomeTypes.filter((_, ix) => ix !== i)); await reload(); }); }
+function exportData() {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 2)], {type: 'application/json'}));
+  a.download = 'keuangan-' + today() + '.json'; a.click();
+}
+function importData(el) {
+  const f = el.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    let d;
+    try { d = JSON.parse(r.result); if (!d.accounts || !d.tx) throw 0; } catch { return alert('File tidak valid'); }
+    act(async () => { await api('PUT', '/api/state', d); await reload(); });
+    el.value = '';
+  };
+  r.readAsText(f);
+}
+function resetAll() { if (confirm('Hapus SEMUA data?') && confirm('Yakin? Tidak bisa dibatalkan.')) return act(async () => { await api('PUT', '/api/state', defaults()); await reload(); }); }
+
+/* ================= auth ================= */
+let authMode = 'login', menuOpen = false;
+function clearSession() { S = null; user = null; menuOpen = false; closeModal(); filt = {acc: '', type: ''}; view = 'dashboard'; }
+function showAuth(msg, m) {
+  clearSession();
+  if (m) authMode = m;
+  $('#hdr').classList.add('hidden');
+  const reg = authMode === 'register';
+  $('#app').innerHTML = `<div class="min-h-[70vh] flex items-center justify-center"><div class="${card} w-full max-w-sm !p-6 shadow-sm">
+    <h1 class="font-bold text-xl text-indigo-600 text-center">💰 Keuangan</h1>
+    <p class="text-sm text-slate-500 text-center mb-5">${reg ? 'Buat akun baru' : 'Masuk ke akunmu'}</p>
+    <form id="authForm" onsubmit="return submitAuth(event)" novalidate>
+      ${reg ? field('Nama', `<input id="au_name" type="text" autocomplete="name" class="${inp}">`) : ''}
+      ${field('Email', `<input id="au_email" type="email" autocomplete="email" class="${inp}">`)}
+      ${field(reg ? 'Password (min. 8 karakter)' : 'Password', `<input id="au_pw" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" class="${inp}">`)}
+      ${reg ? field('Konfirmasi password', `<input id="au_pw2" type="password" autocomplete="new-password" class="${inp}">`) : ''}
+      <p id="au_err" role="alert" class="text-sm text-rose-600 mb-3 ${msg ? '' : 'hidden'}">${esc(msg || '')}</p>
+      <button id="au_btn" class="${btnP} w-full py-2 disabled:opacity-50">${reg ? 'Daftar' : 'Masuk'}</button>
+    </form>
+    <p class="text-sm text-slate-500 text-center mt-4">${reg ? 'Sudah punya akun?' : 'Belum punya akun?'}
+      <button type="button" onclick="showAuth('', '${reg ? 'login' : 'register'}')" class="text-indigo-600 font-medium">${reg ? 'Masuk' : 'Daftar'}</button></p>
+  </div></div>`;
+  const f = $('#au_email'); if (f) f.focus();
+}
+function authErr(t) { const el = $('#au_err'); el.textContent = t; el.classList.toggle('hidden', !t); }
+async function submitAuth(ev) {
+  ev.preventDefault();
+  const reg = authMode === 'register';
+  const email = $('#au_email').value.trim(), pw = $('#au_pw').value;
+  const name = reg ? $('#au_name').value.trim() : '';
+  if (reg && !name) return authErr('Nama wajib diisi'), false;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return authErr('Email tidak valid'), false;
+  if (!pw) return authErr('Password wajib diisi'), false;
+  if (reg && pw.length < 8) return authErr('Password minimal 8 karakter'), false;
+  if (reg && pw !== $('#au_pw2').value) return authErr('Konfirmasi password tidak cocok'), false;
+  authErr(''); $('#au_btn').disabled = true;
+  try {
+    const d = reg ? await api('POST', '/api/auth/register', {email, password: pw, name})
+                  : await api('POST', '/api/auth/login', {email, password: pw});
+    if (reg) { try { await api('POST', '/api/auth/login', {email, password: pw}); } catch {} }
+    await enter((d && d.user) || {email, name});
+  } catch (e) { const b = $('#au_btn'); if (b) { b.disabled = false; authErr(e.message); } }
+  return false;
+}
+async function enter(u) {
+  user = u; view = 'dashboard'; month = today().slice(0, 7);
+  $('#app').innerHTML = '<p class="text-slate-400 text-center py-10">Memuat…</p>';
+  try { await reload(); }
+  catch (e) {
+    if (e.expired) return;
+    $('#app').innerHTML = `<div class="${card} text-center py-10"><p class="text-rose-600 mb-3">Gagal memuat data: ${esc(e.message)}</p>
+      <button onclick="location.reload()" class="${btnP}">Coba lagi</button></div>`;
+  }
+}
+function renderUserMenu() {
+  const n = (user && (user.name || user.email)) || '';
+  $('#userMenu').innerHTML = `<button onclick="toggleMenu(event)" class="${btnG} flex items-center gap-1 max-w-[12rem]" aria-haspopup="true" aria-expanded="${menuOpen}">
+      <span class="truncate">${esc(n)}</span><span class="text-xs">▾</span></button>
+    <div class="${menuOpen ? '' : 'hidden'} absolute right-0 mt-1 w-48 bg-white border border-slate-200 rounded-lg shadow-lg py-1 z-30">
+      <div class="px-3 py-1.5 text-xs text-slate-400 truncate">${esc(user && user.email)}</div>
+      <button onclick="go('setting');menuOpen=false;render()" class="block w-full text-left px-3 py-1.5 text-sm hover:bg-slate-50">Pengaturan</button>
+      <button onclick="logout()" class="block w-full text-left px-3 py-1.5 text-sm text-rose-600 hover:bg-slate-50">Logout</button></div>`;
+}
+function toggleMenu(ev) { ev.stopPropagation(); menuOpen = !menuOpen; renderUserMenu(); }
+document.addEventListener('click', () => { if (menuOpen) { menuOpen = false; renderUserMenu(); } });
+async function logout() {
+  menuOpen = false;
+  try { await api('POST', '/api/auth/logout'); } catch {}
+  showAuth('', 'login');
+}
+
+/* ================= init ================= */
+render();
+(async () => {
+  try {
+    const d = await api('GET', '/api/auth/me');
+    await enter(d.user);
+  } catch (e) {
+    if (e.status === 401) return showAuth('', 'login');
+    $('#app').innerHTML = `<div class="${card} text-center py-10"><p class="text-rose-600 mb-3">Gagal memuat data: ${esc(e.message)}</p>
+      <button onclick="location.reload()" class="${btnP}">Coba lagi</button></div>`;
+  }
+})();
+</script>
+</body>
+</html>
