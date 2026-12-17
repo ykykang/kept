@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { addDays, today } from '@/lib/format'
 
-/** PRATINJAU: data contoh di localStorage. Belum terhubung ke penerima email sungguhan. */
+/** PREVIEW: sample data in localStorage. Not yet connected to a real email receiver. */
 
 export type InboxStatus = 'new' | 'approved' | 'rejected'
 export type Confidence = 'high' | 'medium' | 'low'
@@ -14,18 +14,18 @@ export interface InboxItem {
   amount: number
   date: string
   merchant: string
-  /** nama akun / kategori hasil tebakan (dicocokkan ke data user saat ditampilkan) */
+  /** guessed account / category name (matched against the user's data when displayed) */
   accHint: string
-  /** akun tujuan (khusus transfer, mis. tarik tunai) */
+  /** destination account (transfers only, e.g. cash withdrawal) */
   toAccHint?: string
   catHint: string
-  /** nama aturan klasifikasi yang mengubah hasil bacaan */
+  /** name of the classification rule that changed the parsed result */
   rule?: string
   sender: string
   subject: string
   confidence: Confidence
   duplicate?: string
-  /** teks email yang dibaca; `hit` menandai bagian yang diambil */
+  /** the email text that was read; `hit` marks the extracted parts */
   lines: { text: string; hit?: Hit }[][]
 }
 
@@ -88,7 +88,7 @@ const TESTS: Omit<InboxItem, 'id' | 'status' | 'date'>[] = [
 ]
 
 function load(): InboxItem[] {
-  try { const r = JSON.parse(localStorage.getItem(KEY) ?? 'null'); if (Array.isArray(r)) return r } catch { /* abaikan */ }
+  try { const r = JSON.parse(localStorage.getItem(KEY) ?? 'null'); if (Array.isArray(r)) return r } catch { /* ignore */ }
   return SEED()
 }
 
@@ -96,7 +96,7 @@ let items: InboxItem[] = load()
 const subs = new Set<() => void>()
 const commit = (next: InboxItem[]) => {
   items = next
-  try { localStorage.setItem(KEY, JSON.stringify(next)) } catch { /* abaikan */ }
+  try { localStorage.setItem(KEY, JSON.stringify(next)) } catch { /* ignore */ }
   subs.forEach(f => f())
 }
 
@@ -110,7 +110,7 @@ export const inboxActions = {
   reset: () => commit(SEED()),
 }
 
-/** Minta panel Inbox dibuka (dari lonceng); dibaca juga saat Beranda baru tampil. */
+/** Request the Inbox panel to open (from the bell); also read when Home has just appeared. */
 let panelWanted = false
 export const requestInboxPanel = () => { panelWanted = true; window.dispatchEvent(new Event('open-inbox-panel')) }
 export const takeInboxPanelRequest = () => { const w = panelWanted; panelWanted = false; return w }
@@ -120,7 +120,7 @@ export function useInbox() {
   return { items: list, pending: list.filter(i => i.status === 'new').length }
 }
 
-/** Alamat penerusan contoh (acak, tetap per perangkat). */
+/** Sample forwarding address (random, fixed per device). */
 export function inboxAddress(regen = false) {
   const k = 'keuangan_inbox_token'
   let tok = localStorage.getItem(k)

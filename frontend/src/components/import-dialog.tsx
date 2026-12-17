@@ -16,7 +16,7 @@ import type { TxType } from '@/lib/types'
 const MAX_ROWS = 5000
 const NONE = '-1'
 
-/** Parser CSV: kutip ganda, pemisah koma/titik-koma, BOM. */
+/** CSV parser: double quotes, comma/semicolon separators, BOM. */
 export function parseCsv(input: string): string[][] {
   const text = input.replace(/^﻿/, '')
   const first = text.split(/\r?\n/, 1)[0] ?? ''

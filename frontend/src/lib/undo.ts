@@ -1,7 +1,7 @@
 import { toast } from 'sonner'
 import { tr } from '@/lib/i18n'
 
-/** Hapus lalu tampilkan toast 'Urungkan' (~8 detik). `mutate` dari useApp (reload otomatis). */
+/** Delete then show an 'Undo' toast (~8 seconds). `mutate` from useApp (reloads automatically). */
 export async function deleteWithUndo(o: {
   label: string
   remove: () => Promise<unknown>

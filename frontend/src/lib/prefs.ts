@@ -3,9 +3,9 @@ import { api } from '@/lib/api'
 import { setLang, type Lang } from '@/lib/i18n'
 
 /**
- * Pengaturan per pengguna yang disimpan di server, dipisah menurut area (scope):
- * tiap halaman hanya memuat scope miliknya. Server menyimpan; browser hanya cache di memori.
- * Pengguna lama: bila server belum punya scope itu, nilai dari localStorage dipindahkan sekali.
+ * Per-user settings stored on the server, split by area (scope):
+ * each page loads only its own scope. The server stores; the browser only caches in memory.
+ * Existing users: if the server does not have that scope yet, the localStorage value is moved over once.
  */
 
 export type Scope = 'general' | 'features' | 'budget' | 'accounts' | 'transactions' | 'dashboard' | 'tour' | 'email'
@@ -27,11 +27,11 @@ const slot = (s: Scope): Slot => {
 
 const lsJSON = (k: string): unknown => { try { return JSON.parse(localStorage.getItem(k) ?? 'null') } catch { return null } }
 const lsStr = (k: string) => { try { return localStorage.getItem(k) } catch { return null } }
-/** Nama lama (Indonesia) -> nama baru (Inggris) untuk kunci fitur dan halaman. */
+/** Old (Indonesian) name -> new (English) name for feature and page keys. */
 export const LEGACY_NAMES: Record<string, string> = {'transaksi':'transactions','akun':'accounts','pinjaman':'loans','investasi':'investments','tujuan':'goals','berulang':'recurring','laporan':'reports','setting':'settings','profil':'profile'}
 const OLD_VIEWS = ['dashboard', ...Object.keys(LEGACY_NAMES), 'budget']
 
-/** Nilai lama di localStorage, dipakai sekali untuk memindahkan pengaturan ke server. */
+/** Old localStorage value, used once to move settings to the server. */
 const LEGACY: Record<Scope, (uid: string) => Data> = {
   general: uid => {
     const o: Data = {}
@@ -67,7 +67,7 @@ const LEGACY: Record<Scope, (uid: string) => Data> = {
   },
 }
 
-/** Dipanggil setelah masuk (userId) atau keluar (''). Menghapus semua cache. */
+/** Called after login (userId) or logout (''). Clears all caches. */
 export function configurePrefs(id: string) {
   for (const x of slots.values()) if (x.timer) clearTimeout(x.timer)
   slots.clear()
@@ -76,7 +76,7 @@ export function configurePrefs(id: string) {
 }
 
 const generalHooks: (() => void)[] = []
-/** Daftarkan fungsi yang dijalankan setelah scope general dimuat dari server (mis. menerapkan tema). */
+/** Register a function to run after the general scope is loaded from the server (e.g. applying the theme). */
 export const onGeneralLoaded = (f: () => void) => { generalHooks.push(f) }
 
 function applyGeneral(d: Data) {
@@ -99,13 +99,13 @@ export function loadPrefs(scope: Scope): Promise<void> {
         const legacy = LEGACY[scope](uid)
         if (Object.keys(legacy).length) {
           data = legacy
-          api('PUT', `/api/prefs/${scope}`, { data: legacy }).catch(() => { /* dicoba lagi saat dibuka berikutnya */ })
+          api('PUT', `/api/prefs/${scope}`, { data: legacy }).catch(() => { /* retried the next time it is opened */ })
         }
       }
       x.data = { ...data, ...x.dirty }
       x.loaded = true
       if (scope === 'general') applyGeneral(x.data)
-    } catch { /* tetap pakai nilai bawaan; dicoba lagi saat komponen dipasang ulang */ }
+    } catch { /* keep using the default value; retried when the component is remounted */ }
     finally { x.loading = null; emit() }
   })()
   return x.loading
@@ -118,7 +118,7 @@ async function flush(scope: Scope) {
   if (!userId || Object.keys(send).length === 0) return
   x.dirty = {}
   try { await api('PUT', `/api/prefs/${scope}`, { data: send }) }
-  catch { x.dirty = { ...send, ...x.dirty } } // simpan lagi untuk percobaan berikutnya
+  catch { x.dirty = { ...send, ...x.dirty } } // keep it for the next attempt
 }
 
 export const flushPrefs = () => { for (const s of slots.keys()) void flush(s) }
@@ -138,7 +138,7 @@ export function setPref(scope: Scope, key: string, value: unknown) {
 
 const uidSnap = () => userId
 
-/** Satu nilai pengaturan. Mengembalikan [nilai, ubah, siap]; `siap` true setelah scope dimuat dari server. */
+/** One setting value. Returns [value, set, ready]; `ready` is true once the scope is loaded from the server. */
 export function usePref<T>(scope: Scope, key: string, fallback: T) {
   const uid = useSyncExternalStore(subscribe, uidSnap)
   const raw = useSyncExternalStore(subscribe, () => slot(scope).data[key])
@@ -148,7 +148,7 @@ export function usePref<T>(scope: Scope, key: string, fallback: T) {
   return [(raw === undefined ? fallback : raw) as T, set, ready] as const
 }
 
-/** Seluruh scope sebagai objek (mis. saklar fitur). */
+/** A whole scope as an object (e.g. feature toggles). */
 export function usePrefScope(scope: Scope) {
   const uid = useSyncExternalStore(subscribe, uidSnap)
   const data = useSyncExternalStore(subscribe, () => slot(scope).data)
@@ -158,5 +158,5 @@ export function usePrefScope(scope: Scope) {
   return [data, set, ready] as const
 }
 
-/** Ganti bahasa: tampilan langsung berubah, lalu disimpan ke akun. */
+/** Change language: the display changes immediately, then it is saved to the account. */
 export function setLangSynced(l: Lang) { setLang(l); setPref('general', 'lang', l) }

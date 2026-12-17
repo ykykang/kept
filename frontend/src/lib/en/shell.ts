@@ -3,7 +3,7 @@ export const shell: Record<string, string> = {
   'Profil, password, dan penghapusan akun.': 'Profile, password, and account deletion.',
   'Memuat…': 'Loading…',
   'Coba lagi': 'Try again',
-  // navigasi
+  // navigation
   'Beranda': 'Home',
   'Transaksi': 'Transactions',
   'Akun': 'Accounts',
@@ -18,7 +18,7 @@ export const shell: Record<string, string> = {
   'Mode terang': 'Light mode',
   'Mode gelap': 'Dark mode',
   'Keluar‖logout': 'Log out',
-  // notifikasi
+  // notifications
   'Notifikasi': 'Notifications',
   'Notifikasi, {n} baru': 'Notifications, {n} new',
   '{n} aktif': '{n} active',
@@ -88,7 +88,7 @@ export const shell: Record<string, string> = {
   'Pantau akun investasi dan dividen': 'Track investment accounts and dividends',
   'Transaksi otomatis dan pengingat jatuh tempo': 'Automatic transactions and due-date reminders',
   'Ringkasan bulanan, cetak dan ekspor': 'Monthly summary, print and export',
-  // tipe akun & frekuensi
+  // account types & frequency
   'Bank': 'Bank',
   'Cash': 'Cash',
   'E-Wallet': 'E-Wallet',

@@ -9,7 +9,7 @@ export interface Notice { key: string; title: string; sub: string; view: View; u
 
 const dueShort = (d: string) => { const { y, m, d: dd } = parseDate(d); return new Date(y, m - 1, dd).toLocaleDateString(locale(), { day: 'numeric', month: 'short' }) }
 
-/** Semua notifikasi turunan dari data: saldo negatif, hutang/piutang jatuh tempo, tagihan berulang. */
+/** All notifications derived from data: negative balances, debts/receivables due, recurring bills. */
 export function notifications(S: AppState, features: FeatureMap): Notice[] {
   const t = today(), soon = addDays(t, 14)
   const bal = balances(S)

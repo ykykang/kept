@@ -8,7 +8,7 @@ import { tr, useT } from '@/lib/i18n'
 
 const inflight = new Map<string, Promise<void>>()
 
-/** Verifikasi token email sekali saja (aman terhadap StrictMode). Melempar Error bila gagal. */
+/** Verify the email token only once (safe under StrictMode). Throws an Error on failure. */
 export function verifyToken(token: string): Promise<void> {
   let p = inflight.get(token)
   if (!p) { p = api('POST', '/api/auth/verify', { token }).then(() => undefined); inflight.set(token, p) }

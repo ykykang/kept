@@ -1,6 +1,8 @@
-keuangan.db
-keuangan.db-*
-keuangan.db.bak*
-keuangan
-kept
+data/
+keuangan.db*
+/keuangan
+/kept
 .DS_Store
+*.db
+*.db-*
+*.swp

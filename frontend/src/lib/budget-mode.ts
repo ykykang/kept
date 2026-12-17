@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
 import { usePref } from '@/lib/prefs'
 
-/** Cara budgeting: bucket persentase dari pemasukan, atau batas nominal per kategori. Disimpan di server. */
+/** Budgeting mode: percentage buckets of income, or a nominal limit per category. Stored on the server. */
 export type BudgetMode = 'bucket' | 'kategori'
 
 export function useBudgetMode(_userId?: string | number) {

@@ -8,7 +8,7 @@ import { useT } from '@/lib/i18n'
 import type { Account } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
-/** Pilih akun lewat kartu mini yang bisa digeser, lengkap dengan saldo. Pengganti select. */
+/** Pick an account via swipeable mini cards, with balances. Replaces a select. */
 export function AccountPicker({ value, onChange, exclude, label }: {
   value: string; onChange: (id: string) => void; exclude?: string; label: string
 }) {
@@ -20,7 +20,7 @@ export function AccountPicker({ value, onChange, exclude, label }: {
   const sel = useRef<HTMLButtonElement>(null)
   const box = useRef<HTMLDivElement>(null)
 
-  // geser agar kartu terpilih terlihat
+  // scroll so the selected card is visible
   useEffect(() => {
     const el = sel.current, c = box.current
     if (!el || !c) return

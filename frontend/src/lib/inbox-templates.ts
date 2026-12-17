@@ -1,20 +1,20 @@
 import { prefValue, setPref, usePref } from '@/lib/prefs'
 
 /**
- * Template ekstraksi email (pratinjau CMS). Disimpan di server (scope email)
- * dan dipakai parser sungguhan. Pola memakai regex dengan grup ( ) untuk nilai yang diambil.
+ * Email extraction templates (CMS preview). Stored on the server (email scope)
+ * and used by the real parser. Patterns use a regex with ( ) groups for the captured values.
  */
 
 export interface InboxTemplate {
   id: string
   name: string
   enabled: boolean
-  /** alamat pengirim mengandung teks ini (huruf besar/kecil diabaikan) */
+  /** sender address contains this text (case-insensitive) */
   sender: string
-  /** subjek mengandung teks ini (kosong = bebas) */
+  /** subject contains this text (empty = any) */
   subjectHas: string
   type: 'expense' | 'income' | 'transfer'
-  /** nilai tetap bila ada; kalau kosong dipakai pola merchant */
+  /** fixed value if present; when empty the merchant pattern is used */
   merchant: string
   category: string
   account: string
@@ -50,7 +50,7 @@ export const templateActions = {
   newId: () => 't' + Date.now(),
 }
 
-/** Template ekstraksi dari server (scope email); contoh bila belum pernah diubah. */
+/** Extraction templates from the server (email scope); examples if never changed. */
 export const useTemplates = () => usePref<InboxTemplate[]>('email', 'templates', SEED)[0]
 
 /* ---------- aturan klasifikasi ---------- */
@@ -59,11 +59,11 @@ export type RuleField = 'any' | 'merchant' | 'subject' | 'sender'
 export interface InboxRule {
   id: string; name: string; enabled: boolean
   field: RuleField
-  /** kata yang dicari (tidak peka huruf besar/kecil); pisahkan dengan | untuk beberapa alternatif */
+  /** words to look for (case-insensitive); separate alternatives with | */
   value: string
   type: '' | 'expense' | 'income' | 'transfer'
   category: string
-  /** akun tujuan untuk transfer, mis. Tunai */
+  /** destination account for transfers, e.g. Cash */
   toAccount: string
 }
 
@@ -78,7 +78,7 @@ export const ruleActions = {
   save: (r: InboxRule) => putR(curR().some(x => x.id === r.id) ? curR().map(x => x.id === r.id ? r : x) : [...curR(), r]),
   remove: (id: string) => putR(curR().filter(x => x.id !== id)),
   toggle: (id: string) => putR(curR().map(x => x.id === id ? { ...x, enabled: !x.enabled } : x)),
-  /** geser urutan: aturan di atas dicek lebih dulu */
+  /** move order: rules higher up are checked first */
   move: (id: string, dir: -1 | 1) => {
     const l = curR(), i = l.findIndex(x => x.id === id), j = i + dir
     if (i < 0 || j < 0 || j >= l.length) return
@@ -101,13 +101,13 @@ const ruleHit = (r: InboxRule, v: { text: string; merchant: string; subject: str
 
 export const blankTemplate = (): InboxTemplate => ({ ...blank, id: '', name: '', enabled: true, sender: '', type: 'expense', amountRe: '' })
 
-/** Pesan error bila pola bukan regex yang valid; '' bila aman. */
+/** Error message when the pattern is not a valid regex; '' when safe. */
 export function reError(src: string): string {
   if (!src) return ''
   try { new RegExp(src, 'i'); return '' } catch (e) { return e instanceof Error ? e.message : 'Pola tidak valid' }
 }
 
-/** "1.250.000" / "1,250,000" / "85.000,50" → angka. Titik/koma dengan 3 digit di belakang = pemisah ribuan. */
+/** "1.250.000" / "1,250,000" / "85.000,50" → number. A dot/comma followed by 3 digits = thousands separator. */
 export function parseAmount(raw: string): number {
   const s = raw.replace(/[^\d.,]/g, '')
   if (!s) return 0
@@ -126,9 +126,9 @@ const grab = (re: string, text: string) => {
 export interface ParseResult {
   template: InboxTemplate | null
   amount: number; amountRaw: string; merchant: string; date: string; account: string; category: string; type: 'expense' | 'income' | 'transfer'
-  /** akun tujuan (transfer) dan nama aturan yang dipakai */
+  /** destination account (transfer) and the name of the rule used */
   toAccount: string; rule: string
-  /** tiap nilai harus muncul persis di teks email */
+  /** each value must appear exactly in the email text */
   proven: { amount: boolean; merchant: boolean; date: boolean; account: boolean }
 }
 
@@ -146,7 +146,7 @@ export function runTemplates(tpls: InboxTemplate[], sender: string, subject: str
     template: t, amountRaw, amount: parseAmount(amountRaw), merchant: merchantRead, date, account: accRead, category: t.category, type: t.type, toAccount: '', rule: '',
     proven: { amount: !!amountRaw, merchant: !t.merchant && has(merchantRead) || !!t.merchant, date: has(date), account: has(accRead) },
   }
-  // aturan klasifikasi: yang pertama cocok menang, menimpa jenis dan kategori hasil template
+  // classification rules: the first match wins, overriding the type and category from the template
   const hit = rls.find(r => r.enabled && r.value.trim() && ruleHit(r, { text, merchant: merchantRead, subject, sender }))
   if (hit) {
     out.rule = hit.name

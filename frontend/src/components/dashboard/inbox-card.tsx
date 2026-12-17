@@ -30,7 +30,7 @@ function ConfBadge({ c }: { c: Confidence }) {
   return <span className={cn('inline-flex items-center gap-1.5 text-xs', CONF[c].text)}><span className={cn('size-1.5 rounded-full', CONF[c].dot)} />{t(CONF[c].label)}</span>
 }
 
-/** Satu baris di Beranda; daftar lengkap dan aksinya ada di panel. Disembunyikan saat Getting Started aktif. */
+/** One row on Home; the full list and its actions are in the panel. Hidden while Getting Started is active. */
 export function InboxCard({ suppressed }: { suppressed?: boolean }) {
   const { t } = useT()
   const { setView } = useApp()

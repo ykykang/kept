@@ -4,9 +4,9 @@ import { tr } from '@/lib/i18n'
 const bundle = (html: string) => html.match(/\/assets\/index-[\w-]+\.js/)?.[0] ?? ''
 
 /**
- * Deteksi versi baru: bandingkan nama bundle di index.html dengan yang sedang berjalan.
- * Di landing/halaman masuk (tanpa data yang bisa hilang) halaman dimuat ulang sendiri;
- * di dalam aplikasi cukup tampilkan toast agar input yang sedang diisi tidak hilang.
+ * New-version detection: compare the bundle name in index.html with the one running.
+ * On the landing/login pages (no data to lose) the page reloads itself;
+ * inside the app only show a toast so input being typed is not lost.
  */
 export function watchForUpdates() {
   const running = bundle(document.documentElement.innerHTML) || document.querySelector<HTMLScriptElement>('script[src*="/assets/index-"]')?.src.replace(location.origin, '') || ''
@@ -22,7 +22,7 @@ export function watchForUpdates() {
       if (notified) return
       notified = true
       toast(tr('Versi baru tersedia'), { duration: Infinity, action: { label: tr('Muat ulang'), onClick: () => location.reload() } })
-    } catch { /* offline: abaikan */ }
+    } catch { /* offline: ignore */ }
   }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void check() })
   setInterval(() => { if (document.visibilityState === 'visible') void check() }, 120_000)

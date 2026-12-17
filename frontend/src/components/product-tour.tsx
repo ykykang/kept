@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 
 interface Step { id: string; target?: string; title: string; body: string }
 
-// kunci Indonesia; diterjemahkan saat render
+// Indonesian keys; translated at render time
 const STEPS: Step[] = [
   { id: 'welcome', title: 'Selamat datang di Kept', body: 'Tur singkat satu menit: lihat di mana semuanya berada. Kamu bisa melewatinya kapan saja.' },
   { id: 'quick', target: 'quick-add', title: 'Catat dalam satu kalimat', body: 'Ketik “makan 25rb bca” lalu Enter. Kept menebak jumlah, kategori, dan akunnya. Menempel notifikasi bank juga bisa. Tekan / untuk langsung fokus ke sini.' },
@@ -37,7 +37,7 @@ const visible = (sel: string): HTMLElement | null => {
   return r.width > 0 && r.height > 0 ? el : null
 }
 
-/** Tur penuh (tanpa argumen) atau tur satu halaman. */
+/** Full tour (no argument) or a single-page tour. */
 export const startTour = (view?: View) => window.dispatchEvent(new CustomEvent('kept:tour', { detail: view }))
 
 const PAGE_BODY = 'css:[data-tour="page"] > div > :last-child'
@@ -45,7 +45,7 @@ const intro = (title: string, body: string): Step => ({ id: 'p-intro', target: '
 const actions = (body: string): Step => ({ id: 'p-actions', target: 'page-actions', title: 'Tombol utama', body })
 const content = (title: string, body: string): Step => ({ id: 'p-body', target: PAGE_BODY, title, body })
 
-// kunci Indonesia; diterjemahkan saat render
+// Indonesian keys; translated at render time
 export const PAGE_STEPS: Record<View, Step[]> = {
   dashboard: [
     intro('Beranda', 'Ringkasan keuanganmu untuk bulan yang dipilih. Ganti bulan di kanan.'),
@@ -110,7 +110,7 @@ export const PAGE_STEPS: Record<View, Step[]> = {
 
 const NO_SEEN: Record<string, boolean> = {}
 
-/** Tur produk: sorotan bergerak dari satu fitur ke fitur lain. Otomatis sekali untuk pengguna baru. */
+/** Product tour: the spotlight moves from feature to feature. Runs automatically once for new users. */
 export function ProductTour() {
   const { t } = useT()
   const { user, S, setView, view, txForm } = useApp()
@@ -124,7 +124,7 @@ export function ProductTour() {
 
   const begin = useCallback((v?: View) => {
     const run = (list: Step[], pg: View | null) => {
-      // lewati langkah yang targetnya tidak terlihat (fitur mati, sidebar tertutup di HP)
+      // skip steps whose target is not visible (feature off, sidebar closed on phones)
       const ok = list.filter(s => !s.target || visible(s.target))
       if (ok.length === 0) return
       setSteps(ok)
@@ -132,11 +132,11 @@ export function ProductTour() {
     }
     if (v) { setTimeout(() => run(PAGE_STEPS[v], v), 60); return }
     setView('dashboard')
-    setTimeout(() => run(STEPS, null), 450) // tunggu Beranda tampil
+    setTimeout(() => run(STEPS, null), 450) // wait for Home to appear
   }, [setView])
   const close = useCallback(() => {
     if (page) setSeen({ ...seen, [page]: true })
-    else { setDone(true); setSeen({ ...seen, dashboard: true }) } // tur penuh sudah mencakup Beranda
+    else { setDone(true); setSeen({ ...seen, dashboard: true }) } // the full tour already covers Home
     setOpen(false)
   }, [page, seen, setSeen, setDone])
 
@@ -146,14 +146,14 @@ export function ProductTour() {
     return () => window.removeEventListener('kept:tour', on)
   }, [begin])
 
-  // buka otomatis untuk pengguna baru yang sudah punya akun
+  // open automatically for new users who already have an account
   useEffect(() => {
     if (!ready || !user || S.accounts.length === 0 || done) return
     const id = setTimeout(() => begin(), 900)
     return () => clearTimeout(id)
   }, [ready, user, S.accounts.length, done, begin])
 
-  // tur halaman otomatis saat pertama kali membuka halaman (setelah tur utama selesai)
+  // page tour runs automatically the first time a page is opened (after the main tour is done)
   useEffect(() => {
     if (!ready || open || txForm || !user || S.accounts.length === 0) return
     if (!done || seen[view]) return
@@ -204,7 +204,7 @@ export function ProductTour() {
   const pad = 6
   return (
     <div className="fixed inset-0 z-[100]" role="dialog" aria-modal="true" aria-label={t(step.title)}>
-      {/* penghalang klik + sorotan */}
+      {/* click blocker + spotlight */}
       <div className="absolute inset-0" onClick={e => e.stopPropagation()} />
       {rect ? (
         <div aria-hidden className="pointer-events-none absolute rounded-xl ring-2 ring-white/70 transition-all duration-500 ease-out"

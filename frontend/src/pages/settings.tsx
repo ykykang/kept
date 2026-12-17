@@ -76,7 +76,7 @@ const blurOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => { if (e.key ==
 
 
 
-/** Input yang tampak sebagai teks biasa sampai disentuh/difokus. */
+/** Input that looks like plain text until touched/focused. */
 const INLINE = 'rounded-lg'
 
 function Section({ icon: Icon, title, description, children, danger }: {
@@ -328,7 +328,7 @@ function IncomeTypesTab() {
   )
 }
 
-/* ---------- akun ---------- */
+/* ---------- account ---------- */
 
 function PasswordForm() {
   const { t } = useT()
@@ -747,7 +747,7 @@ function PlanTab() {
   )
 }
 
-/* ---------- halaman ---------- */
+/* ---------- pages ---------- */
 
 function FeaturesTab() {
   const { t } = useT()
@@ -888,7 +888,7 @@ interface SettingsSection {
   id: string; label: string; desc: string; icon: typeof UserIcon; Panel: () => ReactNode; hidden?: (f: ReturnType<typeof useApp>['features']) => boolean
 }
 
-/** Dikelompokkan menurut maksud user: preferensi, aturan uang, otomatisasi, akun, data. */
+/** Grouped by user intent: preferences, money rules, automation, account, data. */
 const SETTINGS_GROUPS: { label: string; items: SettingsSection[] }[] = [
   { label: 'Umum', items: [
     { id: 'umum', label: 'Umum', desc: 'Bahasa, awal bulan, dan mata uang.', icon: SlidersHorizontalIcon, Panel: GeneralTab },
@@ -919,7 +919,7 @@ export default function SettingsPage() {
   const groups = SETTINGS_GROUPS.map(g => ({ ...g, items: g.items.filter(i => !i.hidden?.(features)) })).filter(g => g.items.length > 0)
   const all = groups.flatMap(g => g.items)
   const [sel, setSel] = useState(all[0].id)
-  // di layar kecil: daftar dulu, lalu isi bagian yang dipilih
+  // on small screens: the list first, then the content of the chosen section
   const [detail, setDetail] = useState(false)
   useEffect(() => {
     const h = (e: Event) => { const v = (e as CustomEvent<string>).detail; if (SETTINGS_GROUPS.some(g => g.items.some(i => i.id === v))) { setSel(v); setDetail(true) } }

@@ -1,3 +1,3 @@
-Taruh foto di sini; landing memakainya otomatis bila ada (format .webp/.jpg/.jpeg/.png).
-Nama file: hero, cta  (mis. hero.webp). Tanpa file, bagian itu memakai blok warna polos.
-Ukuran saran: hero/cta lebar 2000px, kartu 900px; kompres ke WebP < 250 KB per foto.
+Put photos here; the landing page uses them automatically when present (.webp/.jpg/.jpeg/.png).
+File names: hero, cta (e.g. hero.webp). Without a file, that section falls back to a plain color block.
+Suggested sizes: hero/cta 2000px wide, cards 900px; compress to WebP < 250 KB per photo.

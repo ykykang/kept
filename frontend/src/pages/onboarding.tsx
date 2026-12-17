@@ -26,7 +26,7 @@ const PRESETS = [
   { id: 'later', title: 'Atur nanti', desc: 'Biarkan bawaan, ubah di Pengaturan', pct: null },
 ] as const
 
-// quick-parse dibuat terpisah; muat bila ada
+// quick-parse is built separately; load it when present
 type QuickFn = (text: string, S: AppState) => Record<string, unknown> | null
 const quickMods = import.meta.glob('/src/lib/quick-parse.ts') as Record<string, () => Promise<{ parseQuick?: QuickFn }>>
 
@@ -38,7 +38,7 @@ export default function OnboardingPage({ onDone }: { onDone: () => void }) {
   const [step, setStep] = useState(0)
   const [busy, setBusy] = useState(false)
 
-  // langkah 1
+  // step 1
   const [added, setAdded] = useState<{ name: string; opening: number }[]>([])
   const [showForm, setShowForm] = useState(true)
   const [name, setName] = useState('')
@@ -46,13 +46,13 @@ export default function OnboardingPage({ onDone }: { onDone: () => void }) {
   const [balance, setBalance] = useState('')
   const [err, setErr] = useState('')
 
-  // langkah 2
+  // step 2
   const [income, setIncome] = useState('')
   const [preset, setPreset] = useState<string>('def')
   const [picked, setPicked] = useState<FeatureKey[]>([])
   const toggle = (k: FeatureKey) => setPicked(p => (p.includes(k) ? p.filter(x => x !== k) : [...p, k]))
 
-  // langkah 3
+  // step 3
   const [accounts, setAccounts] = useState<Account[]>([])
   const [text, setText] = useState('')
   const [parse, setParse] = useState<QuickFn | null>(null)
@@ -65,7 +65,7 @@ export default function OnboardingPage({ onDone }: { onDone: () => void }) {
 
   const finish = async () => {
     setBusy(true)
-    try { await reload() } catch { /* abaikan */ }
+    try { await reload() } catch { /* ignore */ }
     onDone()
   }
 
@@ -102,7 +102,7 @@ export default function OnboardingPage({ onDone }: { onDone: () => void }) {
   }
 
   const goStep3 = async () => {
-    try { const st = await api<AppState>('GET', '/api/state'); setAccounts(st.accounts ?? []) } catch { /* abaikan */ }
+    try { const st = await api<AppState>('GET', '/api/state'); setAccounts(st.accounts ?? []) } catch { /* ignore */ }
     setStep(2)
   }
 

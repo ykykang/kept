@@ -12,7 +12,7 @@ import { useApp } from '@/lib/app-context'
 import { LOT, balances, isAdjust, portfolio, type Position } from '@/lib/calc'
 import { dateLabel, fmt as fmtCur, num, today } from '@/lib/format'
 
-/** Saham IDX selalu dalam rupiah. */
+/** IDX stocks are always in rupiah. */
 const fmt = (n: number) => fmtCur(n, 'IDR')
 import { tr, useT } from '@/lib/i18n'
 import type { InvEvent } from '@/lib/types'
@@ -21,7 +21,7 @@ import { cn } from '@/lib/utils'
 const LEGACY_INCOME = ['dividen', 'capital gain', 'trading']
 const lots = (qty: number) => num(qty / LOT)
 
-/** Harga terakhir per saham: klik untuk memperbarui. */
+/** Last price per stock: click to update. */
 function PriceCell({ p }: { p: Position }) {
   const { t } = useT()
   const { mutate } = useApp()
@@ -66,7 +66,7 @@ export default function InvestmentsPage() {
   const pf = portfolio(S)
   const year = new Date().getFullYear() + '-'
 
-  // dividen & hasil lama yang dicatat manual sebagai pemasukan (bukan lewat portofolio)
+  // dividends & old returns recorded manually as income (not through the portfolio)
   const linked = new Set(S.invEvents.map(e => e.txId))
   const legacy = S.tx.filter(x => x.type === 'income' && !isAdjust(x) && !linked.has(x.id) && x.date.startsWith(year) && accs.some(a => a.id === x.acc)
     && LEGACY_INCOME.includes((x.itype || '').trim().toLowerCase())).reduce((s, x) => s + x.amount, 0)

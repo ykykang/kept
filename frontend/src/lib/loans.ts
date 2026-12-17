@@ -4,7 +4,7 @@ import { tr } from './i18n'
 import type { AppState, Loan } from './types'
 
 const utc = (s: string) => { const { y, m, d } = parseDate(s); return Date.UTC(y, m - 1, d) }
-/** Selisih hari dari hari ini ke tanggal (negatif = sudah lewat). */
+/** Days difference from today to the date (negative = already past). */
 export const daysUntil = (date: string) => Math.round((utc(date) - utc(today())) / 86400000)
 
 export const dueText = (date: string) => {
@@ -14,7 +14,7 @@ export const dueText = (date: string) => {
   return tr('dalam {n} hari', { n })
 }
 
-/** Pinjaman belum lunas yang jatuh tempo dalam `days` hari ke depan atau sudah terlewat, urut tanggal. */
+/** Unsettled loans due within `days` days or already overdue, ordered by date. */
 export function dueLoans(S: AppState, days = 7): Loan[] {
   return S.loans
     .filter(l => l.due && loanOutstanding(l) > 0 && daysUntil(l.due) <= days)
@@ -23,7 +23,7 @@ export function dueLoans(S: AppState, days = 7): Loan[] {
 
 export interface PersonGroup {
   key: string; name: string; loans: Loan[]
-  /** sisa bersih: positif = orang itu berhutang padamu */
+  /** net remainder: positive = that person owes you */
   net: number; lent: number; borrowed: number; total: number; paid: number
   nextDue: string; settled: boolean
 }

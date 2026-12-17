@@ -4,12 +4,12 @@ import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n'
 import { baseCur, curDec, curSymbol } from '@/lib/format'
 
-/** Kelas DialogContent: bottom-sheet di mobile, dialog tengah di layar lebar. Scroll di dalam. */
+/** DialogContent class: bottom sheet on mobile, centered dialog on wide screens. Scrolls inside. */
 export const sheetContentClass =
   'top-auto bottom-0 left-0 max-h-[92svh] max-w-none grid-cols-[minmax(0,1fr)] overflow-x-hidden translate-x-0 translate-y-0 gap-5 overflow-y-auto rounded-t-3xl rounded-b-none p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] ' +
   'sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl sm:pb-5'
 
-/** Label field: teks kecil abu di atas input. */
+/** Field label: small gray text above the input. */
 export function FieldLabel({ children, htmlFor, hint }: { children: ReactNode; htmlFor?: string; hint?: string }) {
   return (
     <label htmlFor={htmlFor} className="flex items-baseline gap-1.5 text-sm text-muted-foreground">
@@ -19,7 +19,7 @@ export function FieldLabel({ children, htmlFor, hint }: { children: ReactNode; h
   )
 }
 
-/** Chip pilihan netral (outline); terpilih = latar foreground. */
+/** Neutral choice chip (outline); selected = foreground background. */
 export function Chip({ active, onClick, children, className }: {
   active?: boolean; onClick: () => void; children: ReactNode; className?: string
 }) {
@@ -38,7 +38,7 @@ export function Chip({ active, onClick, children, className }: {
 }
 
 const digitsOnly = (s: string) => s.replace(/\D/g, '')
-/** "1234567" -> "1.234.567" (negatif didukung). */
+/** "1234567" -> "1.234.567" (negatives supported). */
 export const groupDigits = (s: string) => {
   const neg = s.startsWith('-')
   const d = digitsOnly(s)
@@ -46,25 +46,25 @@ export const groupDigits = (s: string) => {
   return (neg ? '-' : '') + d.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
 }
 
-/** Nilai string ("1234.5") -> tampilan "1.234,5". Desimal hanya untuk mata uang yang memakainya. */
+/** String value ("1234.5") -> display "1.234,5". Decimals only for currencies that use them. */
 const showMoney = (v: string) => {
   const [int, dec] = v.split('.')
   const g = groupDigits(int)
   return dec === undefined ? g : (g || '0') + ',' + dec
 }
 
-/** Input nominal: tampil berformat ribuan; nilai (string) hanya angka, titik desimal, dan awalan '-' bila boleh. */
+/** Amount input: shown with thousands formatting; the (string) value holds only digits, a decimal point, and a '-' prefix when allowed. */
 export function MoneyInput({ value, onChange, id, big, allowNegative, className, inputRef, autoFocus, placeholder = '0', cur = baseCur() }: {
   value: string; onChange: (v: string) => void; id?: string; big?: boolean; allowNegative?: boolean
   className?: string; inputRef?: Ref<HTMLInputElement>; autoFocus?: boolean; placeholder?: string
-  /** mata uang (default: mata uang dasar) */ cur?: string
+  /** currency (default: base currency) */ cur?: string
 }) {
   const dec = curDec(cur)
   const handle = (raw: string) => {
     const neg = allowNegative && raw.includes('-')
     let out = ''
     if (dec > 0) {
-      // koma = desimal; titik di akhir ketikan juga desimal (titik lain adalah pemisah ribuan)
+      // comma = decimal; a trailing dot is also a decimal (any other dot is a thousands separator)
       let i = raw.indexOf(',')
       if (i < 0 && raw.endsWith('.')) i = raw.length - 1
       if (i >= 0) out = digitsOnly(raw.slice(0, i)).slice(0, 13) + '.' + digitsOnly(raw.slice(i + 1)).slice(0, dec)
@@ -89,7 +89,7 @@ export function MoneyInput({ value, onChange, id, big, allowNegative, className,
   )
 }
 
-/** Bagian "Opsi lainnya": tertutup default (atau defaultOpen). Boleh dikontrol lewat open/onOpenChange. */
+/** "More options" section: closed by default (or defaultOpen). Can be controlled via open/onOpenChange. */
 export function MoreOptions({ label = 'Opsi lainnya', defaultOpen = false, open: openProp, onOpenChange, children }: {
   label?: string; defaultOpen?: boolean; open?: boolean; onOpenChange?: (o: boolean) => void; children: ReactNode
 }) {

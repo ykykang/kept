@@ -25,7 +25,7 @@ def call(method, path, body=None):
 
 call("POST", "/api/auth/login", {"email": "demo@keuangan.test", "password": "demo12345"})
 
-# akun tambahan
+# extra accounts
 accs = ["bca", "mandiri", "jago", "cash", "gopay", "ovo"]
 for i in range(1, 25):
     aid = f"x{i:02d}"

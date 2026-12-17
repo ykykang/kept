@@ -11,14 +11,14 @@ import { useApp } from '@/lib/app-context'
 import { LOT, balances, portfolio } from '@/lib/calc'
 import { fmt as fmtCur, num, today } from '@/lib/format'
 
-/** Saham IDX selalu dalam rupiah. */
+/** IDX stocks are always in rupiah. */
 const fmt = (n: number) => fmtCur(n, 'IDR')
 import { tr, useT } from '@/lib/i18n'
 import type { InvEvent } from '@/lib/types'
 
 type Kind = InvEvent['kind']
 
-/** Catat beli, jual, atau dividen di akun sekuritas (RDN). Kas RDN ikut berubah otomatis. */
+/** Record a buy, sell, or dividend on a broker account (RDN). The RDN cash changes automatically. */
 export function TradeDialog({ acc: accInit, ticker: tickerInit, kind: kindInit = 'buy', open, onClose }: {
   acc?: string; ticker?: string; kind?: Kind; open: boolean; onClose: () => void
 }) {

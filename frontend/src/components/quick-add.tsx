@@ -13,10 +13,10 @@ import { savedFeedback } from '@/lib/feedback'
 import { favorites, rememberUsed } from '@/lib/suggest'
 import type { Tx } from '@/lib/types'
 
-// kunci Indonesia; diterjemahkan saat render
+// Indonesian keys; translated at render time
 const TYPE_LABEL = { expense: 'Pengeluaran', income: 'Pemasukan', transfer: 'Transfer' } as const
 
-/** Bar pencatatan cepat: "makan 25rb bca" lalu Enter. */
+/** Quick-add bar: "makan 25rb bca" then Enter. */
 export function QuickAdd() {
   const { t } = useT()
   const { S, mutate, openTxForm } = useApp()
@@ -26,7 +26,7 @@ export function QuickAdd() {
   const ref = useRef<HTMLInputElement>(null)
   const favs = useMemo(() => favorites(S), [S])
   const parsedRaw = useMemo(() => (text.trim() ? parseQuick(text, S) : null), [text, S])
-  // akun bisa dipilih manual lewat kartu; reset kalau teks menyebut akun lain
+  // the account can be picked manually via cards; reset when the text mentions another account
   const [accPick, setAccPick] = useState('')
   useEffect(() => { setAccPick('') }, [parsedRaw?.acc])
   const parsed = useMemo(() => (parsedRaw && parsedRaw.type !== 'transfer' && accPick && S.accounts.some(a => a.id === accPick) ? { ...parsedRaw, acc: accPick } : parsedRaw), [parsedRaw, accPick, S.accounts])

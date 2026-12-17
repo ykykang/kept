@@ -26,7 +26,7 @@ const TYPE_TABS: { value: TxType; label: string }[] = [
 ]
 const TOP_CATS = 8
 
-/** Form transaksi sebagai halaman penuh (menggantikan konten halaman saat dibuka). */
+/** Transaction form as a full page (replaces the page content while open). */
 export function TxFormPage() {
   const { t } = useT()
   const { txForm, closeTxForm } = useApp()
@@ -66,7 +66,7 @@ function TxFormBody({ opts, amountRef }: { opts: TxFormOpts; amountRef: RefObjec
 
   const [type, setTypeRaw] = useState<TxType>(init.type)
   const [date, setDate] = useState(rec && src ? (src as Recurring).next : init.date)
-  // Transaksi dalam mata uang lain dari akunnya: amount = yang diketik (origAmount), "dibebankan" = jumlah di akun
+  // Transaction in a currency other than the account's: amount = what was typed (origAmount), "charged" = amount in the account
   const foreignInit = !rec && !!init.origCur && (init.origAmount ?? 0) > 0
   const [entCur, setEntCur] = useState(foreignInit ? init.origCur! : accCur(S, init.acc))
   const [amount, setAmount] = useState(foreignInit ? numStr(init.origAmount!, init.origCur!) : init.amount ? numStr(+init.amount, accCur(S, init.acc)) : '')
@@ -122,7 +122,7 @@ function TxFormBody({ opts, amountRef }: { opts: TxFormOpts; amountRef: RefObjec
   const hiddenCount = orderedCats.length - shownCats.length
   const accV = accCur(S, acc), toV = to ? accCur(S, to) : accV
   const cross = type === 'transfer' && !!to && toV !== accV
-  // mata uang transaksi mengikuti akun; hanya transaksi lama yang sudah bermata uang lain tetap dipertahankan
+  // the transaction currency follows the account; only old transactions already in another currency keep theirs
   const ec = foreignInit ? entCur : accV
   const foreign = !rec && type !== 'transfer' && ec !== accV
   const amtCur = type === 'transfer' || rec ? accV : ec

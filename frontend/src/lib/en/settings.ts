@@ -5,7 +5,7 @@ export const settings: Record<string, string> = {
   'Keuangan': 'Finance',
   'Layanan': 'Services',
   'Akun‖pengaturan': 'Account',
-  // settings: umum
+  // settings: general
   'Umum': 'General',
   'Bahasa': 'Language',
   'Pilih bahasa tampilan aplikasi.': 'Choose the app display language.',
@@ -36,7 +36,7 @@ export const settings: Record<string, string> = {
   'Nama bucket baru': 'New bucket name',
   'Tambah': 'Add',
   'Tambah bucket': 'Add bucket',
-  // kategori
+  // category
   'Pindah ke bucket': 'Move to bucket',
   'Bucket': 'Bucket',
   'Nama kategori': 'Category name',
@@ -49,7 +49,7 @@ export const settings: Record<string, string> = {
   'Dikelompokkan per bucket. Ubah nama langsung, atau pindahkan ke bucket lain.': 'Grouped by bucket. Rename inline, or move to another bucket.',
   'Buat bucket dulu di tab Budget, lalu tambahkan kategorinya di sini.': 'Create a bucket in the Budget tab first, then add its categories here.',
   'Tanpa bucket': 'No bucket',
-  // pemasukan
+  // income
   'Jenis pemasukan': 'Income types',
   'Pilihan yang muncul saat kamu mencatat pemasukan.': 'Options shown when you record income.',
   'Jenis pemasukan sudah ada': 'Income type already exists',
@@ -58,7 +58,7 @@ export const settings: Record<string, string> = {
   'Hapus {name}': 'Delete {name}',
   'Belum ada jenis pemasukan.': 'No income types yet.',
   'Jenis baru, mis. Bonus': 'New type, e.g. Bonus',
-  // akun
+  // account
   'Ganti password': 'Change password',
   'Gunakan password yang kuat dan belum dipakai di tempat lain.': 'Use a strong password you have not used elsewhere.',
   'Password lama wajib diisi': 'Current password is required',
@@ -119,7 +119,7 @@ export const settings: Record<string, string> = {
   'Yakin? Tidak bisa dibatalkan': 'Sure? This cannot be undone',
   'Ini langkah terakhir. Semua data akan hilang permanen. Pertimbangkan export dulu.': 'This is the last step. All data will be lost permanently. Consider exporting first.',
   'Ya, reset semua': 'Yes, reset everything',
-  // integrasi
+  // integrations
   'Catat transaksi cukup dengan mengirim pesan ke bot.': 'Record transactions just by messaging the bot.',
   'Gagal membuat kode': 'Failed to create code',
   'Telegram diputuskan': 'Telegram disconnected',

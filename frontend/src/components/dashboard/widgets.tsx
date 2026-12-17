@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils'
 import { addDays, dateLabel, daysBetween, fmt, parseDate, periodEnd, periodStart } from '@/lib/format'
 import { locale, useT } from '@/lib/i18n'
 
-/** Blok berlatar lembut tanpa garis tepi. */
+/** Soft-background block without a border. */
 export function Block({ title, hint, tour, action, children, className }: { title?: string; hint?: string; tour?: string; action?: ReactNode; children: ReactNode; className?: string }) {
   const { t } = useT()
   return (
@@ -20,14 +20,14 @@ export function Block({ title, hint, tour, action, children, className }: { titl
   )
 }
 
-/** Memicu animasi masuk satu kali setelah mount. */
+/** Triggers the enter animation once after mount. */
 export function useMounted() {
   const [m, setM] = useState(false)
   useEffect(() => { const id = requestAnimationFrame(() => setM(true)); return () => cancelAnimationFrame(id) }, [])
   return m
 }
 
-/** Grafik area lebar tanpa sumbu; garis menggambar diri, titik terakhir berdenyut. */
+/** Wide area chart without axes; the line draws itself, the last point pulses. */
 export function AreaChart({ values, className = 'h-40 w-full', tone = 'text-brand', ring = 'ring-background' }: { values: number[]; className?: string; tone?: string; ring?: string }) {
   const mounted = useMounted()
   if (values.length < 2) return null
@@ -58,7 +58,7 @@ export function AreaChart({ values, className = 'h-40 w-full', tone = 'text-bran
   )
 }
 
-/** Kalender panas: satu kotak per hari dalam periode, makin pekat makin besar pengeluaran. */
+/** Heat calendar: one square per day in the period, the darker the more spending. */
 export function SpendHeatmap({ month, daily, todayStr }: { month: string; daily: Record<string, number>; todayStr: string }) {
   const { t } = useT()
   const mounted = useMounted()
@@ -66,7 +66,7 @@ export function SpendHeatmap({ month, daily, todayStr }: { month: string; daily:
   const n = daysBetween(start, end) + 1
   const dates = Array.from({ length: n }, (_, i) => addDays(start, i))
   const sp = parseDate(start)
-  const lead = (new Date(sp.y, sp.m - 1, sp.d).getDay() + 6) % 7 // Senin = 0
+  const lead = (new Date(sp.y, sp.m - 1, sp.d).getDay() + 6) % 7 // Monday = 0
   const max = Math.max(...Object.values(daily), 0)
   const isThis = todayStr >= start && todayStr <= end
   const wk = Array.from({ length: 7 }, (_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(locale(), { weekday: 'narrow' }))
@@ -101,7 +101,7 @@ export function SpendHeatmap({ month, daily, todayStr }: { month: string; daily:
 
 export const PALETTE = ['var(--brand)', 'oklch(0.62 0.08 165)', 'oklch(0.74 0.05 165)', 'oklch(0.55 0 0)', 'oklch(0.78 0 0)', 'oklch(0.88 0 0)']
 
-/** Satu batang bertingkat + legenda; dipakai untuk kategori dan alokasi akun. */
+/** A single stacked bar + legend; used for categories and account allocation. */
 export function StackBar({ items }: { items: { id: string; name: string; v: number }[] }) {
   const mounted = useMounted()
   const total = items.reduce((s, c) => s + c.v, 0)

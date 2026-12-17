@@ -5,13 +5,13 @@ import type { AppState, Tx } from './types'
 
 type NewTx = Pick<Tx, 'type' | 'date' | 'amount' | 'acc' | 'cat' | 'itype'> & { id?: string }
 
-/** Transaksi di S ditambah tx baru (tidak dobel bila id sudah ada). */
+/** Transactions in S plus the new tx (not doubled if the id already exists). */
 function withNew(S: AppState, tx: NewTx): NewTx[] {
   const all: NewTx[] = tx.id && S.tx.some(t => t.id === tx.id) ? S.tx : [...S.tx, tx]
   return all
 }
 
-/** Jumlah hari berturut-turut (mundur dari hari ini) yang punya >=1 transaksi, termasuk tx baru. */
+/** Number of consecutive days (counting back from today) with >=1 transaction, including the new tx. */
 export function streakDays(S: AppState, tx?: NewTx): number {
   const days = new Set(S.tx.map(t => t.date))
   if (tx) days.add(tx.date)
@@ -21,7 +21,7 @@ export function streakDays(S: AppState, tx?: NewTx): number {
   return n
 }
 
-/** Deskripsi toast setelah mencatat: total bulan ini + hari beruntun. '' untuk transfer. */
+/** Toast description after recording: this month's total + streak days. '' for transfers. */
 export function savedFeedback(S: AppState, tx: NewTx): string {
   if (tx.type === 'transfer') return ''
   const m = periodOf(tx.date)

@@ -1,7 +1,7 @@
 import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
-/** Kontrol segmen ala Evaly: wadah abu, item aktif putih dengan garis tepi. */
+/** Evaly-style segmented control: gray container, active item white with a border. */
 export function Segmented<T extends string>({ value, onChange, options, className }: {
   value: T; onChange: (v: T) => void; options: { value: T; label: string }[]; className?: string
 }) {

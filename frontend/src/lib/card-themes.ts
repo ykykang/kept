@@ -52,7 +52,7 @@ export const CARD_THEMES: CardTheme[] = [
 
 export const themeById = (id: string | undefined) => CARD_THEMES.find(t => t.id === id)
 
-/** Tema bawaan stabil dari id akun; tunai selalu Sand. */
+/** Default theme stable from the account id; cash is always Sand. */
 export function defaultTheme(id: string, type: string): CardTheme {
   if (type === 'cash') return themeById('sand')!
   let h = 0
@@ -60,7 +60,7 @@ export function defaultTheme(id: string, type: string): CardTheme {
   return CARD_THEMES[h % CARD_THEMES.length]
 }
 
-/** Pilihan desain per akun, disimpan di server (scope accounts). */
+/** Design choice per account, stored on the server (accounts scope). */
 const NONE: Record<string, string> = {}
 
 export function useCardThemes(_userId?: string | number) {

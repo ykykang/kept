@@ -2,7 +2,7 @@ import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useT } from '@/lib/i18n'
 
-/** Empty state gaya Evaly: tile abu, judul, deskripsi, aksi. */
+/** Evaly-style empty state: gray tile, title, description, action. */
 export function EmptyBox({ icon: Icon, title, description, children, className = 'py-16' }: {
   icon: LucideIcon; title: string; description: string; children?: ReactNode; className?: string
 }) {

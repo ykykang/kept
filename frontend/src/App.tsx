@@ -42,7 +42,7 @@ function Shell() {
   const [skipOnboard, setSkipOnboard] = usePref<boolean>('general', 'onboarded', false)
   const finishOnboard = () => setSkipOnboard(true)
 
-  // pintasan: N = transaksi baru, ⌘K / Ctrl+K = palet perintah
+  // shortcuts: N = new transaction, ⌘K / Ctrl+K = command palette
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (status !== 'authed') return

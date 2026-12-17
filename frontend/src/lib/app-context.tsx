@@ -10,11 +10,11 @@ import { LEGACY_NAMES, configurePrefs, loadPrefs, usePref, usePrefScope } from '
 import type { AppState, Tx, User, View, Recurring } from '@/lib/types'
 
 export interface TxFormOpts {
-  /** id transaksi (atau template berulang jika rec) yang diedit; kosong = baru */
+  /** id of the transaction (or recurring template if rec) being edited; empty = new */
   id?: string
-  /** true = form untuk template transaksi berulang */
+  /** true = form for a recurring transaction template */
   rec?: boolean
-  /** nilai awal untuk transaksi baru, mis. {type:'transfer', to: accId} */
+  /** initial values for a new transaction, e.g. {type:'transfer', to: accId} */
   preset?: Partial<Tx & Recurring>
 }
 
@@ -28,7 +28,7 @@ interface Ctx {
   S: AppState
   month: string
   setMonth: (m: string) => void
-  /** tanggal mulai periode bulanan (1 = kalender) */
+  /** start day of the monthly period (1 = calendar) */
   cycle: number
   setCycle: (d: number) => void
   view: View
@@ -36,22 +36,22 @@ interface Ctx {
   txForm: TxFormOpts | null
   openTxForm: (o?: TxFormOpts) => void
   closeTxForm: () => void
-  /** Ambil ulang state dari server. */
+  /** Re-fetch state from the server. */
   reload: () => Promise<void>
-  /** Jalankan mutasi API, lalu reload. Error ditampilkan sebagai toast. Return true jika sukses. */
+  /** Run an API mutation, then reload. Errors are shown as a toast. Returns true on success. */
   mutate: (fn: () => Promise<unknown>, okMsg?: string) => Promise<boolean>
-  /** Dipanggil setelah login/register sukses. */
+  /** Called after a successful login/register. */
   onAuthed: (u: User) => Promise<void>
   logout: () => Promise<void>
   retry: () => void
-  /** palet perintah ⌘K */
+  /** command palette ⌘K */
   paletteOpen: boolean
   setPaletteOpen: (o: boolean) => void
-  /** perbarui data user (mis. setelah verifikasi email) */
+  /** update user data (e.g. after email verification) */
   refreshUser: () => Promise<void>
-  /** fitur opsional (default + pilihan manual) */
+  /** optional features (default + manual choice) */
   features: FeatureMap
-  /** mode privasi: nominal disembunyikan */
+  /** privacy mode: amounts are hidden */
   hideAmounts: boolean
   setHideAmounts: (v: boolean) => void
   setFeature: (k: FeatureKey, v: boolean) => void
@@ -68,7 +68,7 @@ export const useApp = () => useContext(AppCtx)
 const VIEWS: View[] = ['dashboard', 'transactions', 'accounts', 'loans', 'investments', 'budget', 'goals', 'recurring', 'reports', 'settings', 'profile']
 function viewFromHash(): View {
   const raw = location.hash.replace(/^#\/?/, '')
-  const v = (LEGACY_NAMES[raw] ?? raw) as View // tautan lama (#/transaksi) tetap jalan
+  const v = (LEGACY_NAMES[raw] ?? raw) as View // old links (#/transaksi) keep working
   return VIEWS.includes(v) ? v : 'dashboard'
 }
 
@@ -80,7 +80,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [S, setS] = useState<AppState>(emptyState)
   const [month, setMonth] = useState(today().slice(0, 7))
   const [cycle, setCycle] = useCycleDay(user?.id)
-  setCurrency(S.currency) // dibaca fmt/convert di seluruh aplikasi; idempoten
+  setCurrency(S.currency) // read by fmt/convert across the app; idempotent
   setFx(S.fx)
   useEffect(() => { setMonth(currentPeriod()) }, [cycle])
   const [view, setViewState] = useState<View>(viewFromHash)
@@ -99,7 +99,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [paletteOpen, setPaletteOpen] = useState(false)
   useEffect(() => { setTxForm(null) }, [view])
   const [hideAmounts, setHideAmounts] = usePref<boolean>('general', 'hideAmounts', false)
-  setMasked(hideAmounts) // dibaca fmt di seluruh aplikasi; idempoten
+  setMasked(hideAmounts) // read by fmt across the app; idempotent
   const [featData, setFeatData] = usePrefScope('features')
   const explicit = useMemo<ExplicitFeatures>(() => {
     const o: ExplicitFeatures = {}
@@ -120,7 +120,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setS({ ...emptyState, ...s, budgetBase: s.budgetBase ?? {}, goals: s.goals ?? [], snapshots: s.snapshots ?? [], loans: s.loans ?? [] })
   }, [])
 
-  // pengaturan kerangka dimuat sebelum tampil (menu, awal bulan, bahasa); sisanya dimuat per halaman
+  // shell settings are loaded before display (menu, start of month, language); the rest load per page
   const startPrefs = useCallback(async (id: string) => {
     configurePrefs(id)
     await Promise.all((['general', 'features', 'budget'] as const).map(loadPrefs))
@@ -143,12 +143,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => { boot() }, [boot])
 
-  // Kurs diperbarui otomatis sekali per sesi bila ada akun valas dan kurs belum hari ini
+  // Rates refresh automatically once per session when there is a foreign-currency account and rates are not from today
   const fxTried = useRef(false)
   useEffect(() => {
     if (status !== 'authed' || fxTried.current || !multiCurrency(S) || S.fxUpdated >= today()) return
     fxTried.current = true
-    api('POST', '/api/fx/refresh').then(reload).catch(() => { /* kurs cadangan tetap dipakai */ })
+    api('POST', '/api/fx/refresh').then(reload).catch(() => { /* fallback rates stay in use */ })
   }, [status, S, reload])
 
   const mutate = useCallback(async (fn: () => Promise<unknown>, okMsg?: string) => {
@@ -159,7 +159,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return true
     } catch (e) {
       if (!(e instanceof ApiError && e.expired)) toast.error(e instanceof Error ? e.message : tr('Terjadi kesalahan'))
-      try { await reload() } catch { /* abaikan */ }
+      try { await reload() } catch { /* ignore */ }
       return false
     }
   }, [reload])
@@ -173,7 +173,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [reload, startPrefs])
 
   const logout = useCallback(async () => {
-    try { await api('POST', '/api/auth/logout') } catch { /* tetap keluar */ }
+    try { await api('POST', '/api/auth/logout') } catch { /* stay logged out */ }
     toAnon()
   }, [toAnon])
 
@@ -182,7 +182,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     txForm, openTxForm: (o = {}) => setTxForm(o), closeTxForm: () => setTxForm(null),
     reload, mutate, onAuthed, logout, retry: boot, paletteOpen, setPaletteOpen,
     features, setFeature, hideAmounts, setHideAmounts,
-    refreshUser: async () => { try { const me = await api<{ user: User }>('GET', '/api/auth/me'); setUser(me.user) } catch { /* abaikan */ } },
+    refreshUser: async () => { try { const me = await api<{ user: User }>('GET', '/api/auth/me'); setUser(me.user) } catch { /* ignore */ } },
   }), [status, paletteOpen, features, setFeature, hideAmounts, setHideAmounts, authMessage, errorMessage, user, S, month, cycle, view, txForm, reload, mutate, onAuthed, logout, boot])
 
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>

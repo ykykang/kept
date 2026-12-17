@@ -11,7 +11,7 @@ export const FEATURES: { key: FeatureKey; title: string; desc: string; view: Vie
   { key: 'reports', title: 'Laporan', desc: 'Ringkasan bulanan, cetak dan ekspor', view: 'reports' },
 ]
 
-/** View yang selalu tampil. */
+/** Views that always show. */
 export const CORE_VIEWS: View[] = ['dashboard', 'transactions', 'accounts', 'settings']
 
 export const featureOfView = (v: View) => FEATURES.find(f => f.view === v)?.key

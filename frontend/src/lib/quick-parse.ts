@@ -31,7 +31,7 @@ const APP_KEYS: [RegExp, string][] = [
 ]
 const titleCase = (s: string) => s.toLowerCase().replace(/(^|[\s\-/&])(\p{L})/gu, (_, a, b) => a + b.toUpperCase())
 
-/** Parse teks notifikasi m-banking/e-wallet. null bila tak ada pola "Rp nominal". */
+/** Parse a m-banking/e-wallet notification text. null when there is no "Rp amount" pattern. */
 export function parseNotif(text: string, S: AppState): Parsed | null {
   const t = text.replace(/\s+/g, ' ').trim()
   const m = t.match(/Rp\.?\s?(\d[\d.,]*)/i)
@@ -64,7 +64,7 @@ export function parseNotif(text: string, S: AppState): Parsed | null {
   return { type, amount, acc, to: '', cat, itype, note, date: today() }
 }
 
-/** Parse kalimat cepat ("makan 25rb bca kemarin") menjadi transaksi. null bila tak ada nominal. */
+/** Parse a quick sentence ("makan 25rb bca kemarin") into a transaction. null when there is no amount. */
 export function parseQuick(text: string, S: AppState): Parsed | null {
   if (text.trim() && (text.trim().length > 35 || /\bRp/i.test(text)) && NOTIF_VERB.test(text)) {
     const n = parseNotif(text, S)
@@ -76,7 +76,7 @@ export function parseQuick(text: string, S: AppState): Parsed | null {
   let rest = ' ' + text.trim() + ' '
   if (!text.trim()) return null
 
-  // tanggal
+  // date
   let date = today()
   const tgl = rest.match(/\s(?:tgl|tanggal)\.?\s*(\d{1,2})\b/i)
   if (tgl) {
@@ -88,7 +88,7 @@ export function parseQuick(text: string, S: AppState): Parsed | null {
   } else if (/\skemarin\s/i.test(rest)) { date = addDays(today(), -1); rest = rest.replace(/\skemarin\s/i, ' ') }
   else if (/\shari ini\s/i.test(rest)) rest = rest.replace(/\shari ini\s/i, ' ')
 
-  // nominal
+  // amount
   const re = /(rp\.?\s?)?(\d[\d.,]*)\s?(rb|ribu|jt|juta|k)?(?![a-z0-9])/gi
   let pick: { text: string; amount: number; score: number } | null = null
   for (const m of rest.matchAll(re)) {
@@ -103,7 +103,7 @@ export function parseQuick(text: string, S: AppState): Parsed | null {
 
   const low = () => rest.toLowerCase()
 
-  // akun (terpanjang dulu), urut kemunculan
+  // accounts (longest first), in order of appearance
   const found: { id: string; idx: number }[] = []
   for (const a of [...S.accounts].sort((x, y) => y.name.length - x.name.length)) {
     const nm = a.name.trim().toLowerCase()
@@ -141,7 +141,7 @@ export function parseQuick(text: string, S: AppState): Parsed | null {
     else if (found.length === 1) { acc = valid(last.acc) && last.acc !== found[0].id ? last.acc! : (S.accounts.find(a => a.id !== found[0].id)?.id ?? acc); to = found[0].id }
   }
 
-  // kategori
+  // category
   let cat = ''
   if (type !== 'income') {
     const L2 = low()

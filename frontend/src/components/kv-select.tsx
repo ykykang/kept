@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils'
 export interface KvOption { value: string; label: string }
 export interface KvGroup { label: string; options: KvOption[] }
 
-/** Select sederhana (value string -> label) berbasis Base UI. `soft`: tanpa border, latar lembut. */
+/** Simple select (string value -> label) built on Base UI. `soft`: no border, soft background. */
 export function KvSelect({ value, onChange, options, groups, className, placeholder, disabled, soft }: {
   value: string; onChange: (v: string) => void
   options?: KvOption[]; groups?: KvGroup[]

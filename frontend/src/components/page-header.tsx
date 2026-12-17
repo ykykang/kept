@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useT } from '@/lib/i18n'
-/** Judul halaman kiri, aksi utama kanan (seperti Evaly). Deskripsi opsional, kecil dan abu. */
+/** Page title on the left, main action on the right (like Evaly). Optional description, small and gray. */
 export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
   const { t } = useT()
   return (

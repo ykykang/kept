@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils'
 export const catTone = (pct: number) => (pct > 100 ? 'over' : pct >= 85 ? 'warn' : 'ok') as 'over' | 'warn' | 'ok'
 export const toneBar = { over: 'bg-expense', warn: 'bg-warn', ok: 'bg-brand' } as const
 
-/** Satu baris kategori: bar pemakaian dan batas yang bisa diubah langsung. */
+/** One category row: usage bar and a limit that can be edited in place. */
 function CatRow({ c, spent, limit, base, editing, onEdit, onDone }: { c: Category; spent: number; limit: number; base: number; editing: boolean; onEdit: () => void; onDone: () => void }) {
   const { t } = useT()
   const { mutate } = useApp()
@@ -77,7 +77,7 @@ function CatRow({ c, spent, limit, base, editing, onEdit, onDone }: { c: Categor
   )
 }
 
-/** Budget per kategori: tiap kategori punya batas bulanan sendiri, tanpa bucket persentase. */
+/** Per-category budget: each category has its own monthly limit, no percentage buckets. */
 export function CategoryBudget() {
   const { S, month } = useApp()
   const { t } = useT()

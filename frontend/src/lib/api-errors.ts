@@ -1,8 +1,8 @@
 import { getLang } from '@/lib/i18n'
 
 /**
- * Pesan error API berbahasa Inggris (stabil untuk klien mana pun). Untuk UI berbahasa Indonesia
- * pesan diterjemahkan di sini; bagian dinamis (nama, nominal) disalin apa adanya.
+ * API error messages are in English (stable for any client). For the Indonesian UI
+ * the messages are translated here; dynamic parts (names, amounts) are copied as-is.
  */
 const ID: [RegExp, (a: string[]) => string][] = [
   [/^invalid\ JSON$/, () => `JSON tidak valid`],

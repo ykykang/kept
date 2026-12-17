@@ -29,7 +29,7 @@ export const NAV: { view: View; title: string; icon: React.ReactNode; group: str
   { view: 'settings', title: 'Pengaturan', icon: <Settings2Icon />, group: 'Analisis' },
 ]
 
-/** Menu yang boleh tampil: halaman inti + fitur aktif. */
+/** Menu items that may show: core pages + enabled features. */
 export const visibleNav = (features: FeatureMap) =>
   NAV.filter(n => CORE_VIEWS.includes(n.view) || features[featureOfView(n.view)!])
 

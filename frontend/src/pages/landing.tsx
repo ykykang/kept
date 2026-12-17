@@ -4,7 +4,7 @@ import { LogoMark } from '@/components/logo'
 import { Button } from '@/components/ui/button'
 import { setLang, useT } from '@/lib/i18n'
 
-/** Rute publik sebelum login: landing (default), #/masuk, #/daftar. */
+/** Public routes before login: landing (default), #/masuk, #/daftar. */
 export type PublicRoute = 'landing' | 'masuk' | 'daftar'
 
 function routeFromHash(): PublicRoute {
@@ -40,7 +40,7 @@ function useInView(threshold = 0.2) {
   return [ref, on] as const
 }
 
-/** Langkah animasi berulang saat terlihat: 0..last, lalu tahan `hold` ketukan sebelum mengulang. Tanpa gerak: langsung ke langkah akhir. */
+/** Repeating animation steps while visible: 0..last, then hold for `hold` ticks before repeating. Without motion: jump straight to the final step. */
 function useCycle(on: boolean, last: number, ms = 1300, hold = 2) {
   const [s, setS] = useState(0)
   useEffect(() => {
@@ -51,7 +51,7 @@ function useCycle(on: boolean, last: number, ms = 1300, hold = 2) {
   return reduced() ? last : Math.min(s, last)
 }
 
-/** Angka naik dari 0 saat terlihat. */
+/** Number counting up from 0 when visible. */
 function CountUp({ to, start }: { to: number; start: boolean }) {
   const [v, setV] = useState(0)
   useEffect(() => {
@@ -75,7 +75,7 @@ const EXAMPLES = [
   { text: 'grab 32rb gopay kemarin', parsed: ['Rp 32.000', 'Transportasi', 'GoPay', 'Kemarin'] },
 ]
 
-/** Kolom ketik yang mengetik contoh satu per satu, lalu menampilkan hasil bacaannya. */
+/** Typing field that types the examples one by one, then shows how they were parsed. */
 function Demo() {
   const { t } = useT()
   const [i, setI] = useState(0)
@@ -268,7 +268,7 @@ function RecurViz() {
 
 const HOLDINGS = [['BBCA', '10 lot', 'Rp 9.350', '+4,2%', true], ['TLKM', '20 lot', 'Rp 3.280', '−1,3%', false], ['GOTO', '50 lot', 'Rp 74', '+12,8%', true]] as const
 
-/** Contoh tabel posisi saham, mirip tampilan di aplikasi. */
+/** Sample stock positions table, similar to the in-app view. */
 function HoldingsTable() {
   const { t } = useT()
   return (
@@ -332,7 +332,7 @@ function Faq() {
 const PHOTOS = import.meta.glob('../assets/photos/*.{webp,jpg,jpeg,png}', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
 const photo = (name: string) => Object.entries(PHOTOS).find(([p]) => p.split('/').pop()?.replace(/\.\w+$/, '') === name)?.[1]
 
-/** Slot foto: memakai assets/photos/<name>.* bila ada, kalau tidak blok warna polos. */
+/** Photo slot: uses assets/photos/<name>.* if present, otherwise a plain color block. */
 function PhotoSlot({ name, className = '', dark, children }: { name: string; className?: string; dark?: boolean; children?: ReactNode }) {
   const src = photo(name)
   return (
@@ -425,7 +425,7 @@ function HowItWorks() {
   )
 }
 
-/* ---------- bagian halaman ---------- */
+/* ---------- page sections ---------- */
 
 function Section({ id, title, lead, children }: { id?: string; title: string; lead?: string; children: ReactNode }) {
   const { t } = useT()
@@ -440,7 +440,7 @@ function Section({ id, title, lead, children }: { id?: string; title: string; le
   )
 }
 
-/** Baris fitur: teks + poin di satu sisi, visual di sisi lain (bergantian). */
+/** Feature row: text + points on one side, visual on the other (alternating). */
 function Row({ title, desc, points, flip, soon, children }: { title: string; desc: string; points: string[]; flip?: boolean; soon?: boolean; children: ReactNode }) {
   const { t } = useT()
   return (
@@ -458,7 +458,7 @@ function Row({ title, desc, points, flip, soon, children }: { title: string; des
   )
 }
 
-/** Cuplikan dashboard statis (satu-satunya aksen warna: kartu hijau tua seperti di aplikasi). */
+/** Static dashboard excerpt (the only color accent: a dark green card like in the app). */
 function AppMock() {
   const { t } = useT()
   const rows = [['Makan siang', 'Makanan', 'BCA', '−Rp 25.000'], ['Gaji', 'Pemasukan', 'Mandiri', '+Rp 8.500.000'], ['Grab', 'Transportasi', 'GoPay', '−Rp 32.000'], ['Netflix', 'Tagihan', 'BCA', '−Rp 186.000']] as const

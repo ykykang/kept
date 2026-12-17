@@ -13,7 +13,7 @@ export class ApiError extends Error {
 let onUnauthorized: () => void = () => {}
 export const setUnauthorizedHandler = (fn: () => void) => { onUnauthorized = fn }
 
-// 401 pada endpoint ini tidak berarti sesi habis (salah password, dst.)
+// a 401 on this endpoint does not mean the session expired (wrong password, etc.)
 const NO_REDIRECT = ['/api/auth/login', '/api/auth/register', '/api/auth/me', '/api/auth/password', '/api/auth/account']
 
 export async function api<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
@@ -31,7 +31,7 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
   }
   if (res.status === 204) return undefined as T
   let data: any = null
-  try { data = await res.json() } catch { /* body kosong */ }
+  try { data = await res.json() } catch { /* empty body */ }
   if (!res.ok) {
     const expired = res.status === 401 && !NO_REDIRECT.includes(path)
     if (expired) onUnauthorized()

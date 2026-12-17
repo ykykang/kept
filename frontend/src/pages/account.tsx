@@ -2,7 +2,7 @@ import { PageHeader } from '@/components/page-header'
 import { useT } from '@/lib/i18n'
 import { AccountTab } from '@/pages/settings'
 
-/** Pengaturan akun (profil, password, hapus akun): dibuka dari menu akun di sidebar. */
+/** Account settings (profile, password, delete account): opened from the account menu in the sidebar. */
 export default function AccountPage() {
   const { t } = useT()
   return (

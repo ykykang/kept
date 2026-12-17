@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 
 const NO_SEEN: string[] = []
 
-/** Lonceng notifikasi di samping logo. Titik/angka = notifikasi yang belum dilihat. */
+/** Notification bell next to the logo. Dot/number = unseen notifications. */
 export function NotificationBell() {
   const { t } = useT()
   const { S, features, setView } = useApp()

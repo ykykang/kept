@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Seed data realistis lewat API Keuangan (bukan tulis DB langsung).
 
-Pakai:  DB_PATH=seed.db PORT=8081 ./keuangan &
+Pakai:  DB_PATH=data/seed.db PORT=8081 ./keuangan &
         python3 scripts/seed.py [http://localhost:8081]
 Login:  demo@keuangan.test / demo12345
 """
@@ -30,7 +30,7 @@ try:
 except SystemExit:
     call("POST", "/api/auth/login", {"email": EMAIL, "password": PW})
 
-# ---- akun ----
+# ---- accounts ----
 accs = [
     ("bca", "BCA Tahapan", "bank", 18_500_000), ("mandiri", "Mandiri Tabungan", "bank", 6_200_000),
     ("jago", "Bank Jago (Dana Darurat)", "bank", 25_000_000), ("cash", "Dompet", "cash", 750_000),
@@ -40,7 +40,7 @@ accs = [
 for i, n, t, o in accs:
     call("POST", "/api/accounts", {"id": i, "name": n, "type": t, "opening": o})
 
-# ---- transaksi 6 bulan (Jul–Des 2026) ----
+# ---- 6 months of transactions (Jul–Dec 2026) ----
 today = date(2026, 12, 16)
 def tx(d, typ, amt, acc, cat="", itype="", note="", to=""):
     if d > today: return

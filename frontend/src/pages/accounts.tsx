@@ -25,7 +25,7 @@ function Contactless({ className }: { className?: string }) {
   )
 }
 
-/** Chip EMV: pelat logam dengan alur kontak seperti kartu asli. */
+/** EMV chip: a metal plate with contact traces like a real card. */
 function EmvChip({ tone }: { tone: string }) {
   return (
     <span aria-hidden className={cn('relative block h-9 w-12 overflow-hidden rounded-[7px] border border-black/25 bg-gradient-to-br shadow-[inset_0_1px_0_rgb(255_255_255/0.45),0_1px_2px_rgb(0_0_0/0.3)]', tone)}>
@@ -53,7 +53,7 @@ function AccCard({ a, b, stocks, i, holder, theme, onTheme, onEdit, onAdjust }: 
   const L = !!theme.light
   const emboss = L ? EMBOSS_LIGHT : EMBOSS
 
-  // miring 3D mengikuti kursor + kilau yang bergerak
+  // 3D tilt following the cursor + a moving glare
   const move = (e: React.MouseEvent) => {
     const el = ref.current
     if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return
@@ -80,7 +80,7 @@ function AccCard({ a, b, stocks, i, holder, theme, onTheme, onEdit, onAdjust }: 
         } as React.CSSProperties}
         className={cn('group relative flex aspect-[1.586/1] min-h-48 cursor-pointer flex-col justify-between overflow-hidden rounded-[1.1rem] p-5 shadow-[0_1px_0_rgb(255_255_255/0.25)_inset,0_10px_25px_-8px_rgb(0_0_0/0.45)] ring-1 ring-black/15 transition-[transform,box-shadow] duration-200 ease-out hover:shadow-[0_1px_0_rgb(255_255_255/0.25)_inset,0_22px_40px_-12px_rgb(0_0_0/0.55)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
           L ? 'text-neutral-900' : 'text-white')}>
-        {/* tekstur: motif, serat, kilau diagonal, holografik saat disorot */}
+        {/* texture: pattern, grain, diagonal glare, holographic on highlight */}
         <div aria-hidden className="pointer-events-none absolute inset-0" style={{ backgroundImage: theme.art }} />
         <div aria-hidden className="pointer-events-none absolute inset-0 opacity-[0.16] mix-blend-overlay" style={{ backgroundImage: NOISE }} />
         <div aria-hidden className={cn('pointer-events-none absolute inset-0 bg-gradient-to-br via-transparent to-transparent', L ? 'from-white/55' : 'from-white/[0.14]')} />

@@ -39,7 +39,7 @@ Kept never connects to your bank account. You log things yourself, or paste the 
 You need [Go](https://go.dev/dl/) installed. Then:
 
 ```
-go run .
+go run ./cmd/kept
 ```
 
 Open http://localhost:8080, sign up, and start logging.

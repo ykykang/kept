@@ -13,7 +13,7 @@ export const FREQS: Record<Freq, string> = { daily: 'Harian', weekly: 'Mingguan'
 
 export type Balances = Record<string, number>
 
-/** Mata uang akun (IDR bila akun tidak ditemukan). */
+/** Account currency (IDR when the account is not found). */
 export const accCur = (S: AppState, id: string) => S.accounts.find(a => a.id === id)?.currency || 'IDR'
 const curMaps = new WeakMap<Account[], Map<string, string>>()
 const curMap = (S: AppState) => {
@@ -21,14 +21,14 @@ const curMap = (S: AppState) => {
   if (!m) { m = new Map(S.accounts.map(a => [a.id, a.currency || 'IDR'])); curMaps.set(S.accounts, m) }
   return m
 }
-/** Nominal transaksi dalam mata uang dasar (amount tersimpan dalam mata uang akunnya). */
+/** Transaction amount in the base currency (amount is stored in its account's currency). */
 export const bamt = (S: AppState, t: Pick<Tx, 'acc' | 'amount'>) => convert(t.amount, curMap(S).get(t.acc) || 'IDR')
-/** Jumlah yang diterima akun tujuan sebuah transfer. */
+/** Amount received by a transfer's destination account. */
 export const recvOf = (t: Pick<Tx, 'amount' | 'toAmount'>) => t.toAmount > 0 ? t.toAmount : t.amount
-/** Ada akun bermata uang selain mata uang dasar? */
+/** Is there an account in a currency other than the base currency? */
 export const multiCurrency = (S: AppState) => S.accounts.some(a => (a.currency || 'IDR') !== baseCur())
 
-/** Saldo per akun: saldo awal + semua transaksi. Untuk akun investasi ini saldo kas RDN (belum termasuk saham). */
+/** Balance per account: opening balance + all transactions. For investment accounts this is the RDN cash balance (excluding stocks). */
 export function balances(S: AppState): Balances {
   const b: Balances = {}
   S.accounts.forEach(a => { b[a.id] = +a.opening || 0 })
@@ -43,7 +43,7 @@ export function balances(S: AppState): Balances {
 export const val = (a: Account, b: Balances) => b[a.id]
 
 export const loanOutstanding = (l: { amount: number; paid: number }) => Math.max(l.amount - l.paid, 0)
-/** Sisa piutang (lent) dan sisa hutang (borrowed) yang belum lunas. */
+/** Remaining receivables (lent) and remaining debts (borrowed) not yet settled. */
 export function loanTotals(S: AppState) {
   let lent = 0, borrowed = 0
   S.loans.forEach(l => { if (l.dir === 'lent') lent += loanOutstanding(l); else borrowed += loanOutstanding(l) })
@@ -61,22 +61,22 @@ export function totals(S: AppState) {
 }
 
 export const inMonth = (date: string, m: string) => periodOf(date) === m
-/** Transaksi penyesuaian saldo tidak dihitung sebagai pemasukan/pengeluaran. */
+/** Balance adjustment transactions do not count as income/expense. */
 export const ADJUST = 'Penyesuaian'
-/** itype pinjaman: uang masuk/keluar dari hutang-piutang, bukan pemasukan/pengeluaran. */
+/** Loan itype: money in/out from debts and receivables, not income/expense. */
 export const LOAN_TYPE = 'Pinjaman'
-/** Beli/jual saham memindahkan uang ke portofolio, bukan pengeluaran/pemasukan. */
+/** Buying/selling stocks moves money into the portfolio, not an expense/income. */
 export const TRADE_TYPES = ['Beli saham', 'Jual saham']
 export const isAdjust = (t: { itype: string }) => t.itype === ADJUST || t.itype === LOAN_TYPE || TRADE_TYPES.includes(t.itype)
 export const monthIncome = (S: AppState, m: string) =>
   S.tx.filter(t => t.type === 'income' && !isAdjust(t) && inMonth(t.date, m)).reduce((s, t) => s + bamt(S, t), 0)
-/** Pemasukan untuk dasar budget: dividen tidak dihitung (hasil investasi, bukan gaji). */
+/** Income for the budget base: dividends are not counted (investment returns, not salary). */
 export const budgetIncome = (S: AppState, m: string) =>
   S.tx.filter(t => t.type === 'income' && !isAdjust(t) && inMonth(t.date, m) && t.itype.trim().toLowerCase() !== 'dividen').reduce((s, t) => s + bamt(S, t), 0)
 export const monthExpense = (S: AppState, m: string) =>
   S.tx.filter(t => t.type === 'expense' && !isAdjust(t) && inMonth(t.date, m)).reduce((s, t) => s + bamt(S, t), 0)
 
-/** Pemakaian per kategori; transfer ber-kategori (mis. setor investasi ke Goal) ikut dihitung. */
+/** Usage per category; transfers with a category (e.g. depositing an investment into a Goal) are counted. */
 export function spendByCat(S: AppState, m: string): Record<string, number> {
   const r: Record<string, number> = {}
   S.tx.forEach(t => {
@@ -98,7 +98,7 @@ export function budgetCalc(S: AppState, month: string) {
   return { base, manual, rows, sp }
 }
 
-/** Budget per kategori: hanya kategori yang punya batas; sisanya dihitung sebagai "tanpa batas". */
+/** Per-category budget: only categories with a limit; the rest are counted as "no limit". */
 export function categoryBudget(S: AppState, month: string) {
   const sp = spendByCat(S, month)
   const all = S.categories.map(c => ({ c, spent: sp[c.id] || 0, limit: c.limit || 0 }))
@@ -117,7 +117,7 @@ export function categoryBudget(S: AppState, month: string) {
 export const accName = (S: AppState, id: string) => S.accounts.find(a => a.id === id)?.name ?? tr('(dihapus)')
 export const catOf = (S: AppState, id: string) => S.categories.find(c => c.id === id)
 
-/** Tanggal berikutnya untuk transaksi berulang (server memakai logika yang sama). */
+/** Next date for a recurring transaction (the server uses the same logic). */
 export function advance(r: Pick<Recurring, 'freq' | 'next' | 'day'>): string {
   if (r.freq === 'daily') return addDays(r.next, 1)
   if (r.freq === 'weekly') return addDays(r.next, 7)
@@ -127,17 +127,17 @@ export function advance(r: Pick<Recurring, 'freq' | 'next' | 'day'>): string {
 
 export const uid = () => Math.random().toString(36).slice(2, 10)
 
-/** Satu posisi saham di satu sekuritas. */
+/** One stock position at one broker. */
 export interface Position {
   acc: string; ticker: string
-  /** lembar yang dipegang */ qty: number
-  /** modal posisi yang masih dipegang */ cost: number; avg: number
-  /** harga terakhir (null = belum diisi, nilai dihitung dari modal) */ price: number | null; priceDate: string | null
+  /** shares held */ qty: number
+  /** cost of the position still held */ cost: number; avg: number
+  /** last price (null = not entered, value is computed from cost) */ price: number | null; priceDate: string | null
   value: number; pl: number; plPct: number
   div: number; divYear: number; realized: number
 }
 
-/** Hitung posisi dari catatan beli/jual (modal rata-rata bergerak) dan harga terakhir. */
+/** Compute positions from buy/sell records (moving-average cost) and the last price. */
 export function portfolio(S: AppState) {
   const prices: Record<string, { price: number; date: string }> = {}
   S.invPrices.forEach(p => { prices[p.ticker] = { price: p.price, date: p.date } })
@@ -175,5 +175,5 @@ export function portfolio(S: AppState) {
   return { positions, open, byAcc }
 }
 
-/** Jumlah lembar per 1 lot di bursa Indonesia. */
+/** Number of shares per 1 lot on the Indonesian exchange. */
 export const LOT = 100

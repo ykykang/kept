@@ -34,7 +34,7 @@ function useAccOptions() {
   return [{ value: NONE, label: t('Tidak mengubah saldo akun') }, ...S.accounts.map(a => ({ value: a.id, label: a.name }))]
 }
 
-/** Dialog catat/edit pinjaman. Mount dengan key agar state ter-reset. */
+/** Record/edit loan dialog. Mount with a key so state resets. */
 export function LoanFormDialog({ loan, dir: initDir = 'lent', onClose }: { loan: Loan | null; dir?: 'lent' | 'borrowed'; onClose: () => void }) {
   const { S, mutate } = useApp()
   const { t } = useT()
@@ -124,7 +124,7 @@ export function LoanFormDialog({ loan, dir: initDir = 'lent', onClose }: { loan:
   )
 }
 
-/** Dialog terima bayar (lent) / bayar (borrowed), boleh sebagian. */
+/** Receive payment (lent) / pay (borrowed) dialog; partial amounts allowed. */
 export function PayDialog({ loan, onClose }: { loan: Loan; onClose: () => void }) {
   const { t } = useT()
   const { mutate } = useApp()
@@ -184,7 +184,7 @@ export function PayDialog({ loan, onClose }: { loan: Loan; onClose: () => void }
   )
 }
 
-/** Konfirmasi hapus pinjaman. */
+/** Confirm loan deletion. */
 export function DeleteLoanDialog({ loan, onClose }: { loan: Loan; onClose: () => void }) {
   const { t } = useT()
   const { mutate } = useApp()

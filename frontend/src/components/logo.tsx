@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils'
 
-/** Logo Kept: kotak gelap dengan huruf "k". */
+/** Kept logo: a dark square with the letter "k". */
 export function LogoMark({ className }: { className?: string }) {
   return (
     <span className={cn('flex aspect-square size-6 items-center justify-center rounded-md bg-primary text-primary-foreground', className)}>

@@ -26,7 +26,7 @@ function FormError({ children }: { children: string }) {
   )
 }
 
-/** Dialog tambah/edit akun. Mount dengan key agar state ter-reset. */
+/** Add/edit account dialog. Mount with a key so state resets. */
 export function AccountFormDialog({ account, open, onClose }: { account: Account | null; open: boolean; onClose: () => void }) {
   const { t } = useT()
   const { S, mutate, user } = useApp()
@@ -35,7 +35,7 @@ export function AccountFormDialog({ account, open, onClose }: { account: Account
   const [name, setName] = useState(account?.name ?? '')
   const [type, setType] = useState<AccType>(account?.type ?? 'bank')
   const [currency, setCurrency] = useState(account?.currency || S.currency)
-  // mata uang terkunci bila akun sudah dipakai (angka lama tidak ikut dikonversi); sekuritas IDX selalu IDR
+  // currency is locked once the account is in use (old amounts are not converted); IDX brokers are always IDR
   const used = !!account && (S.tx.some(x => x.acc === account.id || x.to === account.id) || S.recurring.some(r => r.acc === account.id || r.to === account.id) || S.invEvents.some(e => e.acc === account.id))
   const cur = type === 'investment' ? 'IDR' : currency
   const [opening, setOpening] = useState(account && account.opening ? numStr(account.opening, account.currency) : '')
@@ -126,7 +126,7 @@ export function AccountFormDialog({ account, open, onClose }: { account: Account
   )
 }
 
-/** Dialog sesuaikan saldo: isi saldo sebenarnya, selisih dicatat sebagai transaksi penyesuaian. */
+/** Adjust balance dialog: enter the real balance, the difference is recorded as an adjustment transaction. */
 export function AdjustDialog({ account, open, onClose }: { account: Account; open: boolean; onClose: () => void }) {
   const { t } = useT()
   const { S, mutate } = useApp()

@@ -3,7 +3,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
-/** Ikon (i) kecil; klik untuk penjelasan singkat sebuah kartu. */
+/** Small (i) icon; click for a short explanation of a card. */
 export function InfoHint({ text, className }: { text: string; className?: string }) {
   const { t } = useT()
   return (

@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
 
 interface Step { key: string; title: string; desc: string; done: boolean; cta: string; run: () => void }
 
-/** Daftar langkah awal untuk pengguna baru. Hilang sendiri kalau semua selesai, atau saat ditutup. */
+/** List of first steps for new users. Disappears on its own when all are done, or when dismissed. */
 export function GettingStarted({ month, onActive }: { month: string; onActive?: (active: boolean) => void }) {
   const { t } = useT()
   const { S, user, features, setView, openTxForm } = useApp()

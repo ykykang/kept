@@ -10,7 +10,7 @@ import { fmt, monthLabel } from '@/lib/format'
 import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
-/** Ubah dasar budget manual (mis. gaji yang direncanakan). Kosong = otomatis dari pemasukan. */
+/** Change the manual budget base (e.g. planned salary). Empty = automatic from income. */
 function BaseEditor({ month, manual, current }: { month: string; manual: boolean; current: number }) {
   const { t } = useT()
   const { mutate } = useApp()
@@ -44,7 +44,7 @@ function BaseEditor({ month, manual, current }: { month: string; manual: boolean
   )
 }
 
-/** Ringkasan utama halaman budget, dipakai kedua cara (bucket dan per kategori). */
+/** Main summary of the budget page, used by both modes (bucket and per category). */
 export function BudgetHero({ month, base, manual, allocated, spent, pace, note }: {
   month: string; base: number; manual: boolean; allocated: number; spent: number; pace: number | null; note?: string
 }) {

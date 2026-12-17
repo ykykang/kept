@@ -2,7 +2,7 @@ import { CheckIcon } from 'lucide-react'
 import { CARD_THEMES, type CardTheme } from '@/lib/card-themes'
 import { cn } from '@/lib/utils'
 
-/** Pilihan tema kartu sebagai kartu mini. */
+/** Card theme choice as mini cards. */
 export function ThemeGrid({ value, onChange, className }: { value: string; onChange: (id: string) => void; className?: string }) {
   return (
     <div className={cn('grid grid-cols-5 gap-2', className)}>
@@ -18,7 +18,7 @@ export function ThemeGrid({ value, onChange, className }: { value: string; onCha
   )
 }
 
-/** Pratinjau kartu kecil untuk form. */
+/** Small card preview for the form. */
 export function CardPreview({ theme, name, label }: { theme: CardTheme; name: string; label: string }) {
   const L = !!theme.light
   return (

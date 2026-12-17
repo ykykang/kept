@@ -31,7 +31,7 @@ function Card({ icon: Icon, title, description, actions, children }: { icon: typ
   )
 }
 
-/** Kelola template ekstraksi: pengirim, jenis, kategori, dan pola pengambilan nilai. */
+/** Manage extraction templates: sender, type, category, and value-capture patterns. */
 export function TemplatesCms() {
   const { t } = useT()
   const list = useTemplates()
@@ -119,7 +119,7 @@ function TemplateDialog({ init, onClose }: { init: InboxTemplate; onClose: () =>
   )
 }
 
-/** Uji template: tempel email, lihat nilai yang diambil dan apakah tiap nilai ada di teksnya. */
+/** Test a template: paste an email, see the extracted values and whether each value appears in the text. */
 export function TemplateTester() {
   const { t } = useT()
   const list = useTemplates()
@@ -168,7 +168,7 @@ export function TemplateTester() {
   )
 }
 
-/** Aturan klasifikasi: teks tertentu di email menentukan jenis dan kategori, mis. "tarik tunai" = transfer ke Tunai. */
+/** Classification rules: specific text in an email decides type and category, e.g. "tarik tunai" = transfer to Cash. */
 export function RulesCms() {
   const { t } = useT()
   const list = useRules()
