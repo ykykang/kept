@@ -4,6 +4,10 @@ package app
 
 import (
 	"context"
+	"encoding/base64"
+	"sort"
+	"strconv"
+	"strings"
 
 	"kept/internal/ledger/domain"
 	"kept/internal/platform/kernel"
@@ -20,6 +24,8 @@ type UnitOfWork interface {
 type Currencies interface {
 	Valid(code string) bool
 	Convert(ctx context.Context, owner string, amount float64, from, to string) (float64, error)
+	// Base is the owner's base currency.
+	Base(ctx context.Context, owner string) string
 }
 
 // Investments is the port to the Investing context: Ledger needs to know which
@@ -36,6 +42,11 @@ type AccountRemovalListener interface {
 	AccountRemoved(ctx context.Context, owner, accountID string) error
 }
 
+// Goals is the port to the Goals context: Ledger only needs to know a tagged goal exists.
+type Goals interface {
+	Exists(ctx context.Context, owner, id string) bool
+}
+
 type Service struct {
 	uow       UnitOfWork
 	accounts  domain.AccountRepository
@@ -44,6 +55,7 @@ type Service struct {
 	budget    domain.BudgetRepository
 	cur       Currencies
 	inv       Investments
+	goals     Goals
 	listeners []AccountRemovalListener
 	newID     func() string
 	today     func() string
@@ -62,6 +74,35 @@ func NewService(uow UnitOfWork, accounts domain.AccountRepository, txs domain.Tr
 // UseInvestments plugs in the Investing context. Ledger and Investing depend on
 // each other through ports, so one of them has to be wired after construction.
 func (s *Service) UseInvestments(inv Investments) { s.inv = inv }
+
+// UseGoals plugs in the Goals context. Like Investing it depends on Ledger too, so it is wired after construction.
+func (s *Service) UseGoals(g Goals) { s.goals = g }
+
+// GoalRemoved implements Goals' removal listener: transactions tagged with the deleted goal keep
+// existing but no longer count toward anything.
+func (s *Service) GoalRemoved(ctx context.Context, owner, goalID string) error {
+	if err := s.txs.ClearGoal(ctx, owner, goalID); err != nil {
+		return err
+	}
+	return s.recurring.ClearGoal(ctx, owner, goalID)
+}
+
+// BalanceInBase is an account's balance converted to the owner's base currency.
+func (s *Service) BalanceInBase(ctx context.Context, owner, id string) (float64, bool) {
+	a, ok := s.Account(ctx, owner, id)
+	if !ok {
+		return 0, false
+	}
+	bal, err := s.accounts.Balance(ctx, owner, id)
+	if err != nil {
+		return 0, false
+	}
+	v, err := s.cur.Convert(ctx, owner, bal, a.Currency, s.cur.Base(ctx, owner))
+	if err != nil {
+		return 0, false
+	}
+	return v, true
+}
 
 // noInvestments is used until the Investing context is plugged in.
 type noInvestments struct{}
@@ -91,6 +132,9 @@ func (r refs) AccountCurrency(id string) string {
 func (r refs) ValidCurrency(code string) bool { return r.s.cur.Valid(code) }
 func (r refs) Convert(amount float64, from, to string) (float64, error) {
 	return r.s.cur.Convert(r.ctx, r.owner, amount, from, to)
+}
+func (r refs) GoalExists(id string) bool {
+	return r.s.goals != nil && r.s.goals.Exists(r.ctx, r.owner, id)
 }
 func (r refs) ManagedByInvestments(txID string) bool { return r.s.inv.ManagesTx(r.ctx, r.owner, txID) }
 
@@ -160,14 +204,14 @@ func (s *Service) DeleteAccount(ctx context.Context, owner, id string) error {
 			return err
 		}
 		if inUse {
-			return kernel.Conflict("account is still used by transactions or recurring items")
+			return kernel.WithCode(kernel.Conflict("account is still used by transactions or recurring items"), "account_in_use")
 		}
 		ok, err := s.accounts.Delete(ctx, owner, id)
 		if err != nil {
 			return err
 		}
 		if !ok {
-			return kernel.NotFound("account not found")
+			return kernel.WithCode(kernel.NotFound("account not found"), "account_not_found")
 		}
 		for _, l := range s.listeners {
 			if err := l.AccountRemoved(ctx, owner, id); err != nil {
@@ -192,7 +236,7 @@ func (s *Service) AdjustBalance(ctx context.Context, owner, accountID string, ba
 	var out AdjustResult
 	err := s.uow.Do(ctx, func(ctx context.Context) error {
 		if !s.accounts.Exists(ctx, owner, accountID) {
-			return kernel.NotFound("account not found")
+			return kernel.WithCode(kernel.NotFound("account not found"), "account_not_found")
 		}
 		cur, err := s.accounts.Balance(ctx, owner, accountID)
 		if err != nil {
@@ -419,14 +463,14 @@ func (s *Service) UpdateBucket(ctx context.Context, owner, id string, in BucketD
 func (s *Service) DeleteBucket(ctx context.Context, owner, id string) error {
 	return s.uow.Do(ctx, func(ctx context.Context) error {
 		if s.budget.BucketHasCategories(ctx, owner, id) {
-			return kernel.Conflict("bucket still has categories")
+			return kernel.WithCode(kernel.Conflict("bucket still has categories"), "bucket_not_empty")
 		}
 		ok, err := s.budget.DeleteBucket(ctx, owner, id)
 		if err != nil {
 			return err
 		}
 		if !ok {
-			return kernel.NotFound("bucket not found")
+			return kernel.WithCode(kernel.NotFound("bucket not found"), "bucket_not_found")
 		}
 		return nil
 	})
@@ -489,7 +533,7 @@ func (s *Service) SetIncomeTypes(ctx context.Context, owner string, names []stri
 // SetBudgetBase sets a month's budget base; amount <= 0 removes it.
 func (s *Service) SetBudgetBase(ctx context.Context, owner, month string, amount float64) error {
 	if !domain.ValidMonth(month) {
-		return kernel.Invalid("month must be in YYYY-MM format")
+		return kernel.WithCode(kernel.Invalid("month must be in YYYY-MM format"), "invalid_month")
 	}
 	if amount <= 0 {
 		return s.budget.DeleteBudgetBase(ctx, owner, month)
@@ -499,7 +543,7 @@ func (s *Service) SetBudgetBase(ctx context.Context, owner, month string, amount
 
 func (s *Service) DeleteBudgetBase(ctx context.Context, owner, month string) error {
 	if !domain.ValidMonth(month) {
-		return kernel.Invalid("month must be in YYYY-MM format")
+		return kernel.WithCode(kernel.Invalid("month must be in YYYY-MM format"), "invalid_month")
 	}
 	return s.budget.DeleteBudgetBase(ctx, owner, month)
 }
@@ -615,4 +659,322 @@ func (s *Service) AmendEntry(ctx context.Context, owner, id, date string, amount
 		}
 	}
 	return false, nil
+}
+
+// ---- paged reads ----
+
+const (
+	DefaultTxPage = 50
+	MaxTxPage     = 200
+)
+
+// AccountsWithBalance lists the accounts with their server-computed balance and usage.
+func (s *Service) AccountsWithBalance(ctx context.Context, owner string) ([]AccountView, error) {
+	list, err := s.accounts.List(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	bal, err := s.accounts.Balances(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	used, err := s.accounts.UsedIDs(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AccountView, len(list))
+	for i, a := range list {
+		// the same test an update applies before it lets the currency change
+		out[i] = AccountView{AccountDTO: accountDTO(a), Balance: bal[a.ID], InUse: used[a.ID] || s.inv.UsesAccount(ctx, owner, a.ID)}
+	}
+	return out, nil
+}
+
+// query validates a filter and turns it into a repository query (without paging).
+func (f TxFilter) query() (domain.TxQuery, error) {
+	q := domain.TxQuery{From: f.From, To: f.To, Account: f.Account, Category: f.Category, Type: f.Type, Text: strings.TrimSpace(f.Text)}
+	for _, d := range []string{f.From, f.To} {
+		if d != "" && !kernel.ValidDate(d) {
+			return q, kernel.WithCode(kernel.Invalid("date must be in YYYY-MM-DD format"), "invalid_date")
+		}
+	}
+	switch f.Type {
+	case "", "income", "expense", "transfer":
+	default:
+		return q, kernel.WithCode(kernel.Invalid("type must be income, expense, or transfer"), "invalid_type")
+	}
+	return q, nil
+}
+
+// Transaction returns one of the owner's transactions.
+func (s *Service) Transaction(ctx context.Context, owner, id string) (TxDTO, error) {
+	t, ok, err := s.txs.Get(ctx, owner, id)
+	if err != nil {
+		return TxDTO{}, err
+	}
+	if !ok {
+		return TxDTO{}, kernel.NotFound("not found")
+	}
+	return txDTO(t), nil
+}
+
+// TransactionCount is how many transactions the owner has in all.
+func (s *Service) TransactionCount(ctx context.Context, owner string) (int, error) {
+	return s.txs.Count(ctx, owner, domain.TxQuery{})
+}
+
+// TransactionPage returns one page of transactions, newest first, with a cursor for the next.
+func (s *Service) TransactionPage(ctx context.Context, owner string, f TxFilter) (TxPage, error) {
+	q, err := f.query()
+	if err != nil {
+		return TxPage{}, err
+	}
+	if f.Cursor != "" {
+		c, ok := decodeCursor(f.Cursor)
+		if !ok {
+			return TxPage{}, kernel.WithCode(kernel.Invalid("invalid cursor"), "invalid_cursor")
+		}
+		q.After = &c
+	}
+	limit := f.Limit
+	if limit <= 0 {
+		limit = DefaultTxPage
+	}
+	limit = min(limit, MaxTxPage)
+	q.Limit = limit + 1 // one extra row proves there is a next page
+	rows, err := s.txs.Page(ctx, owner, q)
+	if err != nil {
+		return TxPage{}, err
+	}
+	page := TxPage{}
+	if len(rows) > limit {
+		rows = rows[:limit]
+		last := rows[len(rows)-1]
+		page.NextCursor = encodeCursor(domain.TxCursor{Date: last.Date, Seq: last.Seq})
+	}
+	page.Items = mapSlice(rows, txDTO)
+	return page, nil
+}
+
+// TransactionSummary totals what the filter matches: income and expense in the owner's base
+// currency (balance corrections, loan movements and stock trades are not income or expense),
+// how many transactions match, and how many the owner has in all.
+func (s *Service) TransactionSummary(ctx context.Context, owner string, f TxFilter) (TxSummary, error) {
+	q, err := f.query()
+	if err != nil {
+		return TxSummary{}, err
+	}
+	flows, err := s.txs.Flows(ctx, owner, q)
+	if err != nil {
+		return TxSummary{}, err
+	}
+	base := s.cur.Base(ctx, owner)
+	var sum TxSummary
+	for _, fl := range flows {
+		amt, err := s.cur.Convert(ctx, owner, fl.Amount, fl.Currency, base)
+		if err != nil {
+			return TxSummary{}, err
+		}
+		if fl.Type == "income" {
+			sum.Income += amt
+		} else {
+			sum.Expense += amt
+		}
+	}
+	if sum.Count, err = s.txs.Count(ctx, owner, q); err != nil {
+		return TxSummary{}, err
+	}
+	if sum.Total, err = s.txs.Count(ctx, owner, domain.TxQuery{}); err != nil {
+		return TxSummary{}, err
+	}
+	return sum, nil
+}
+
+// MonthlyFlow is the total of the transactions of one type between one pair of accounts in one month.
+type MonthlyFlow struct {
+	Month, Type, Acc, To string
+	Amount, Received     float64
+}
+
+// MonthlyFlows lists the owner's money movements grouped by month, oldest first (for net-worth history).
+func (s *Service) MonthlyFlows(ctx context.Context, owner string) ([]MonthlyFlow, error) {
+	l, err := s.txs.MonthlyFlows(ctx, owner)
+	out := make([]MonthlyFlow, len(l))
+	for i, f := range l {
+		out[i] = MonthlyFlow(f)
+	}
+	return out, err
+}
+
+// GoalRef is what Ledger needs to know about a goal to total its money.
+type GoalRef struct {
+	ID    string
+	Acc   string  // account that keeps the goal's money ("" = none)
+	Saved float64 // starting amount, in the base currency
+}
+
+// GoalTotal is how much a goal has collected (base currency, never below zero) and how many transactions carry its tag.
+type GoalTotal struct {
+	Progress float64
+	Deposits int
+}
+
+// GoalProgress totals every goal in one pass over the tagged transactions. A goal holds its starting
+// amount plus every tagged transaction: income and transfers add, an expense takes away, and a transfer
+// out of the goal's own account (a withdrawal) takes away too. All of it is converted to the base currency.
+func (s *Service) GoalProgress(ctx context.Context, owner string, goals []GoalRef) (map[string]GoalTotal, error) {
+	flows, err := s.txs.GoalFlows(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]GoalRef, len(goals))
+	value := make(map[string]float64, len(goals))
+	out := make(map[string]GoalTotal, len(goals))
+	for _, g := range goals {
+		byID[g.ID] = g
+		value[g.ID] = g.Saved
+	}
+	base := s.cur.Base(ctx, owner)
+	conv := func(amount float64, from string) (float64, error) {
+		if from == "" {
+			from = base
+		}
+		return s.cur.Convert(ctx, owner, amount, from, base)
+	}
+	counts := map[string]int{}
+	for _, f := range flows {
+		g, ok := byID[f.Goal]
+		if !ok {
+			continue
+		}
+		counts[f.Goal] += f.Count
+		switch {
+		case f.Type == "income":
+			v, err := conv(f.Amount, f.AccCurrency)
+			if err != nil {
+				return nil, err
+			}
+			value[g.ID] += v
+		case f.Type == "expense":
+			v, err := conv(f.Amount, f.AccCurrency)
+			if err != nil {
+				return nil, err
+			}
+			value[g.ID] -= v
+		case g.Acc != "" && f.Acc == g.Acc && f.To != g.Acc: // transfer out of the goal's own account
+			v, err := conv(f.Amount, f.AccCurrency)
+			if err != nil {
+				return nil, err
+			}
+			value[g.ID] -= v
+		default: // transfer in
+			v, err := conv(f.Received, f.ToCurrency)
+			if err != nil {
+				return nil, err
+			}
+			value[g.ID] += v
+		}
+	}
+	for _, g := range goals {
+		out[g.ID] = GoalTotal{Progress: max(value[g.ID], 0), Deposits: counts[g.ID]}
+	}
+	return out, nil
+}
+
+// DefaultLargest is how many biggest expenses a period summary lists, MaxLargest the most it can be asked for.
+const (
+	DefaultLargest = 3
+	MaxLargest     = 20
+)
+
+// PeriodSummary aggregates a period (the filter's from/to/account) in the owner's base currency.
+// The database groups by currency, type, category and day; the currency conversion happens here,
+// once per group, so the work depends on the length of the period and not on the number of transactions.
+func (s *Service) PeriodSummary(ctx context.Context, owner string, f TxFilter, largest int) (PeriodSummary, error) {
+	if largest <= 0 {
+		largest = DefaultLargest
+	}
+	largest = min(largest, MaxLargest)
+	q, err := f.query()
+	if err != nil {
+		return PeriodSummary{}, err
+	}
+	slices, err := s.txs.Breakdown(ctx, owner, q)
+	if err != nil {
+		return PeriodSummary{}, err
+	}
+	base := s.cur.Base(ctx, owner)
+	out := PeriodSummary{IncomeByType: map[string]float64{}, SpentByCategory: map[string]float64{}, ExpenseByCategory: map[string]float64{}, ExpenseByDay: map[string]float64{}, Largest: []TxDTO{}, ActiveDays: []string{}}
+	days := map[string]bool{}
+	for _, sl := range slices {
+		days[sl.Date] = true
+		amt, err := s.cur.Convert(ctx, owner, sl.Amount, sl.Currency, base)
+		if err != nil {
+			return PeriodSummary{}, err
+		}
+		switch sl.Type {
+		case "income":
+			out.Income += amt
+			out.IncomeByType[sl.Itype] += amt
+			if strings.ToLower(strings.TrimSpace(sl.Itype)) != "dividen" { // dividends are investment returns, not the salary a budget is based on
+				out.BudgetIncome += amt
+			}
+		case "expense":
+			out.Expense += amt
+			out.ExpenseByCategory[sl.Cat] += amt
+			out.ExpenseByDay[sl.Date] += amt
+			if sl.Cat != "" {
+				out.SpentByCategory[sl.Cat] += amt
+			}
+		case "transfer":
+			if sl.Cat != "" {
+				out.SpentByCategory[sl.Cat] += amt
+			}
+		}
+	}
+	for d := range days {
+		out.ActiveDays = append(out.ActiveDays, d)
+	}
+	sort.Strings(out.ActiveDays)
+	if out.Count, err = s.txs.Count(ctx, owner, q); err != nil {
+		return PeriodSummary{}, err
+	}
+	top, err := s.txs.Largest(ctx, owner, q, largest)
+	if err != nil {
+		return PeriodSummary{}, err
+	}
+	type scored struct {
+		tx  domain.Transaction
+		amt float64
+	}
+	ranked := make([]scored, 0, len(top))
+	for _, r := range top {
+		amt, err := s.cur.Convert(ctx, owner, r.Amount, r.Currency, base)
+		if err != nil {
+			return PeriodSummary{}, err
+		}
+		ranked = append(ranked, scored{r.Transaction, amt})
+	}
+	sort.SliceStable(ranked, func(i, j int) bool { return ranked[i].amt > ranked[j].amt })
+	for i := 0; i < len(ranked) && i < largest; i++ {
+		out.Largest = append(out.Largest, txDTO(ranked[i].tx))
+	}
+	return out, nil
+}
+
+func encodeCursor(c domain.TxCursor) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(c.Date + "|" + strconv.FormatInt(c.Seq, 10)))
+}
+
+func decodeCursor(s string) (domain.TxCursor, bool) {
+	b, err := base64.RawURLEncoding.DecodeString(s)
+	if err != nil {
+		return domain.TxCursor{}, false
+	}
+	date, seq, ok := strings.Cut(string(b), "|")
+	n, err := strconv.ParseInt(seq, 10, 64)
+	if !ok || err != nil || !kernel.ValidDate(date) {
+		return domain.TxCursor{}, false
+	}
+	return domain.TxCursor{Date: date, Seq: n}, true
 }

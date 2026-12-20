@@ -1,6 +1,6 @@
 import { addDays, today } from './format'
 import { lastUsed, suggestCategory } from './suggest'
-import type { AppState, TxType } from './types'
+import type { AppState, Tx, TxType } from './types'
 
 export interface Parsed {
   type: TxType; amount: number; acc: string; to: string; cat: string; itype: string; note: string; date: string
@@ -32,7 +32,7 @@ const APP_KEYS: [RegExp, string][] = [
 const titleCase = (s: string) => s.toLowerCase().replace(/(^|[\s\-/&])(\p{L})/gu, (_, a, b) => a + b.toUpperCase())
 
 /** Parse a m-banking/e-wallet notification text. null when there is no "Rp amount" pattern. */
-export function parseNotif(text: string, S: AppState): Parsed | null {
+export function parseNotif(text: string, S: AppState, recent: readonly Tx[] = []): Parsed | null {
   const t = text.replace(/\s+/g, ' ').trim()
   const m = t.match(/Rp\.?\s?(\d[\d.,]*)/i)
   if (!m) return null
@@ -60,17 +60,17 @@ export function parseNotif(text: string, S: AppState): Parsed | null {
 
   let itype = ''
   if (type === 'income') itype = S.incomeTypes.find(i => i.toLowerCase() === 'lainnya') || 'Lainnya'
-  const cat = type === 'expense' ? suggestCategory(S, note) : ''
+  const cat = type === 'expense' ? suggestCategory(S, note, recent) : ''
   return { type, amount, acc, to: '', cat, itype, note, date: today() }
 }
 
 /** Parse a quick sentence ("makan 25rb bca kemarin") into a transaction. null when there is no amount. */
-export function parseQuick(text: string, S: AppState): Parsed | null {
+export function parseQuick(text: string, S: AppState, recent: readonly Tx[] = []): Parsed | null {
   if (text.trim() && (text.trim().length > 35 || /\bRp/i.test(text)) && NOTIF_VERB.test(text)) {
-    const n = parseNotif(text, S)
+    const n = parseNotif(text, S, recent)
     if (n) return n
   } else if (text.trim().length > 35 && /Rp\s?\d/i.test(text)) {
-    const n = parseNotif(text, S)
+    const n = parseNotif(text, S, recent)
     if (n) return n
   }
   let rest = ' ' + text.trim() + ' '
@@ -151,6 +151,6 @@ export function parseQuick(text: string, S: AppState): Parsed | null {
 
   let note = rest.replace(/\b(pakai|pake|via|dari|ke|di)\b\s*$/i, '').replace(/\s+/g, ' ').trim()
   if (type === 'income' && note.toLowerCase() === itype.toLowerCase()) note = ''
-  if (type !== 'income' && !cat) cat = suggestCategory(S, note) || (type === 'expense' ? '' : '')
+  if (type !== 'income' && !cat) cat = suggestCategory(S, note, recent) || (type === 'expense' ? '' : '')
   return { type, amount, acc, to, cat, itype, note, date }
 }

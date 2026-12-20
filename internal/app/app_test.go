@@ -29,13 +29,18 @@ type tc struct {
 
 func newApp(t *testing.T, limit int) *tc {
 	t.Helper()
-	db, err := database.Open(filepath.Join(t.TempDir(), "t.db"))
+	path := filepath.Join(t.TempDir(), "t.db")
+	db, err := database.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := newServer(db, ratelimit.New(limit, time.Minute))
+	read, err := database.OpenReader(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newServer(db, read, ratelimit.New(limit, time.Minute))
 	ts := httptest.NewServer(s.routes())
-	t.Cleanup(func() { ts.Close(); db.Close() })
+	t.Cleanup(func() { ts.Close(); read.Close(); db.Close() })
 	return &tc{t: t, srv: ts, s: s, cl: newClient()}
 }
 
@@ -95,7 +100,7 @@ func (a *tc) register(email, name string) *http.Client {
 func (a *tc) state(cl *http.Client) State {
 	a.t.Helper()
 	var st State
-	if err := json.Unmarshal([]byte(a.expect(200, cl, "GET", "/api/state", nil)), &st); err != nil {
+	if err := json.Unmarshal([]byte(a.expect(200, cl, "GET", "/api/v1/export", nil)), &st); err != nil {
 		a.t.Fatal(err)
 	}
 	return st
@@ -177,7 +182,7 @@ func TestSessionExpiry(t *testing.T) {
 func TestUnauthorizedAndCSRF(t *testing.T) {
 	a := newApp(t, 1000)
 	cl := newClient()
-	for _, p := range [][2]string{{"GET", "/api/state"}, {"PUT", "/api/state"}, {"POST", "/api/accounts"}, {"DELETE", "/api/accounts/x"},
+	for _, p := range [][2]string{{"GET", "/api/v1/export"}, {"POST", "/api/v1/imports"}, {"POST", "/api/accounts"}, {"DELETE", "/api/accounts/x"},
 		{"PUT", "/api/income-types"}, {"GET", "/api/nonexistent"}, {"GET", "/api/auth/me"}, {"POST", "/api/auth/password"}, {"DELETE", "/api/auth/account"}} {
 		st, body := a.req(cl, p[0], p[1], map[string]any{})
 		if st != 401 || !strings.Contains(body, `"error":"unauthorized"`) {
@@ -185,14 +190,14 @@ func TestUnauthorizedAndCSRF(t *testing.T) {
 		}
 	}
 	u := a.register("a@example.com", "A")
-	for _, p := range [][2]string{{"POST", "/api/accounts"}, {"PUT", "/api/state"}, {"POST", "/api/auth/logout"}, {"POST", "/api/auth/login"}, {"DELETE", "/api/auth/account"}} {
+	for _, p := range [][2]string{{"POST", "/api/accounts"}, {"POST", "/api/v1/imports"}, {"POST", "/api/auth/logout"}, {"POST", "/api/auth/login"}, {"DELETE", "/api/auth/account"}} {
 		st, _, _ := a.do(u, p[0], p[1], map[string]any{}, false)
 		if st != 403 {
 			t.Errorf("tanpa CSRF %v: %d", p, st)
 		}
 	}
 	// GET without the header is still allowed
-	if st, _, res := a.do(u, "GET", "/api/state", nil, false); st != 200 || res.Header.Get("X-Content-Type-Options") != "nosniff" ||
+	if st, _, res := a.do(u, "GET", "/api/v1/export", nil, false); st != 200 || res.Header.Get("X-Content-Type-Options") != "nosniff" ||
 		res.Header.Get("X-Frame-Options") != "DENY" || !strings.Contains(res.Header.Get("Content-Security-Policy"), "script-src 'self';") {
 		t.Errorf("GET state %d / headers", st)
 	}
@@ -239,10 +244,10 @@ func TestIsolation(t *testing.T) {
 	a.expect(400, B, "POST", "/api/transactions", map[string]any{"type": "expense", "date": "2025-01-02", "amount": 1, "acc": "bacc", "cat": "ct1"})
 	a.expect(400, B, "POST", "/api/recurring", map[string]any{"type": "expense", "amount": 1, "acc": "acc1", "freq": "daily", "next": "2999-01-01"})
 	a.expect(400, B, "POST", "/api/categories", map[string]any{"name": "x", "bucket": "bk1"})
-	// B's PUT /api/state (referencing A's account) is rejected and does not touch A's data
-	a.expect(400, B, "PUT", "/api/state", State{Accounts: []Account{{ID: "z", Name: "z", Type: "bank"}},
+	// B's POST /api/v1/imports (referencing A's account) is rejected and does not touch A's data
+	a.expect(400, B, "POST", "/api/v1/imports", State{Accounts: []Account{{ID: "z", Name: "z", Type: "bank"}},
 		Tx: []Tx{{ID: "q", Type: "expense", Date: "2025-01-01", Amount: 1, Acc: "acc1"}}})
-	a.expect(200, B, "PUT", "/api/state", State{Accounts: []Account{{ID: "acc1", Name: "milik B", Type: "bank"}}}) // same id is fine, ids are per user
+	a.expect(200, B, "POST", "/api/v1/imports", State{Accounts: []Account{{ID: "acc1", Name: "milik B", Type: "bank"}}}) // same id is fine, ids are per user
 	sa := a.state(A)
 	if len(sa.Accounts) != 2 || sa.Accounts[0].Name != "BCA" || len(sa.Tx) != 1 || len(sa.Recurring) != 1 || sa.BudgetBase["2025-01"] != 99 {
 		t.Fatalf("data A berubah: %+v", sa)
@@ -441,7 +446,7 @@ func TestSnapshotsAndGzip(t *testing.T) {
 	}
 
 	// gzip
-	req, _ := http.NewRequest("GET", a.srv.URL+"/api/state", nil)
+	req, _ := http.NewRequest("GET", a.srv.URL+"/api/v1/export", nil)
 	req.Header.Set("Accept-Encoding", "gzip")
 	tr := &http.Transport{DisableCompression: true}
 	cl := &http.Client{Jar: A.Jar, Transport: tr}
@@ -470,14 +475,16 @@ func TestStateRoundtripNewFields(t *testing.T) {
 		Accounts: []Account{{ID: "a1", Name: "A", Type: "bank", Due: "2031-02-03", Note: "catatan"}},
 		Goals:    []Goal{{ID: "g1", Name: "G", Target: 10, Acc: "a1", Saved: 2, Deadline: "2030-01-01", Note: "q"}},
 	}
-	a.expect(200, A, "PUT", "/api/state", in)
+	a.expect(200, A, "POST", "/api/v1/imports", in)
 	st := a.state(A)
-	if len(st.Goals) != 1 || st.Goals[0] != in.Goals[0] || st.Accounts[0].Due != "2031-02-03" || st.Accounts[0].Note != "catatan" {
+	want := in.Goals[0]
+	want.Progress = want.Saved // computed by the server: with no tagged transactions a goal holds what it started with
+	if len(st.Goals) != 1 || st.Goals[0] != want || st.Accounts[0].Due != "2031-02-03" || st.Accounts[0].Note != "catatan" {
 		t.Fatalf("roundtrip: %+v", st)
 	}
 	bad := in
 	bad.Goals = []Goal{{ID: "g1", Name: "G", Target: 10, Acc: "zzz"}}
-	a.expect(400, A, "PUT", "/api/state", bad)
+	a.expect(400, A, "POST", "/api/v1/imports", bad)
 	if len(a.state(A).Goals) != 1 {
 		t.Fatal("rollback import gagal")
 	}
@@ -657,7 +664,7 @@ func TestConditionalGET(t *testing.T) {
 		a.expect(201, A, "POST", "/api/accounts", map[string]any{"id": fmt.Sprintf("acc-with-long-id-%02d", i), "name": fmt.Sprintf("Account number %02d", i), "type": "bank", "opening": 1000})
 	}
 	req := func(inm string) *http.Response {
-		r, _ := http.NewRequest("GET", a.srv.URL+"/api/state", nil)
+		r, _ := http.NewRequest("GET", a.srv.URL+"/api/v1/export", nil)
 		r.Header.Set("Accept-Encoding", "gzip")
 		if inm != "" {
 			r.Header.Set("If-None-Match", inm)

@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { AlertCircleIcon, Trash2Icon } from 'lucide-react'
-import { CardPreview, ThemeGrid } from '@/components/card-theme-picker'
 import { Chip, FieldLabel, MoneyInput, MoreOptions, sheetContentClass } from '@/components/form-bits'
 import { Amount } from '@/components/amount'
 import { Button } from '@/components/ui/button'
@@ -9,12 +8,12 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { api } from '@/lib/api'
 import { useApp } from '@/lib/app-context'
-import { ACC_TYPES, balances } from '@/lib/calc'
+import { ACC_TYPES } from '@/lib/calc'
+import { toAccount, type AccountView } from '@/lib/ledger'
 import { CURRENCIES, fmt, numStr, today } from '@/lib/format'
 import { tr, useT } from '@/lib/i18n'
-import { defaultTheme, themeById, useCardThemes } from '@/lib/card-themes'
 import { ACC_STYLE } from '@/lib/theme'
-import type { Account, AccType } from '@/lib/types'
+import type { AccType } from '@/lib/types'
 
 const typeEntries = Object.entries(ACC_TYPES) as [AccType, (typeof ACC_TYPES)[AccType]][]
 
@@ -27,37 +26,30 @@ function FormError({ children }: { children: string }) {
 }
 
 /** Add/edit account dialog. Mount with a key so state resets. */
-export function AccountFormDialog({ account, open, onClose }: { account: Account | null; open: boolean; onClose: () => void }) {
+export function AccountFormDialog({ account, open, onClose }: { account: AccountView | null; open: boolean; onClose: () => void }) {
   const { t } = useT()
-  const { S, mutate, user } = useApp()
-  const [themes, setTheme] = useCardThemes(user?.id)
-  const [pick, setPick] = useState<string | null>(null)
+  const { S, mutate } = useApp()
   const [name, setName] = useState(account?.name ?? '')
   const [type, setType] = useState<AccType>(account?.type ?? 'bank')
   const [currency, setCurrency] = useState(account?.currency || S.currency)
   // currency is locked once the account is in use (old amounts are not converted); IDX brokers are always IDR
-  const used = !!account && (S.tx.some(x => x.acc === account.id || x.to === account.id) || S.recurring.some(r => r.acc === account.id || r.to === account.id) || S.invEvents.some(e => e.acc === account.id))
+  const used = !!account && account.inUse
   const cur = type === 'investment' ? 'IDR' : currency
   const [opening, setOpening] = useState(account && account.opening ? numStr(account.opening, account.currency) : '')
   const [note, setNote] = useState(account?.note ?? '')
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const curTheme = themeById(pick ?? (account ? themes[account.id] : undefined)) ?? defaultTheme(account?.id ?? 'new', type)
-
   const save = async () => {
     if (!name.trim()) return setErr(tr('Nama wajib diisi'))
     setErr(''); setBusy(true)
     const o = { name: name.trim(), type, opening: +opening || 0, due: '', note: note.trim(), currency: cur }
-    let newId = ''
     const ok = await mutate(
       async () => {
-        if (account) return api('PUT', '/api/accounts/' + account.id, { ...account, ...o })
-        const r = await api<{ id?: string }>('POST', '/api/accounts', o)
-        newId = r?.id ?? ''
+        if (account) return api('PUT', '/api/accounts/' + account.id, { ...toAccount(account), ...o })
+        await api('POST', '/api/accounts', o)
       },
       account ? tr('Akun diperbarui') : tr('Akun ditambahkan'))
-    if (ok && (pick || !account) && (account?.id ?? newId)) setTheme(account?.id ?? newId, pick ?? curTheme.id)
     setBusy(false)
     if (ok) onClose()
   }
@@ -88,11 +80,6 @@ export function AccountFormDialog({ account, open, onClose }: { account: Account
             <Input id="acc-name" value={name} onChange={e => setName(e.target.value)} autoFocus
               placeholder={t('BCA, Dompet, Stockbit...')}
               className="h-9" />
-          </div>
-          <div className="grid gap-2">
-            <FieldLabel>{t('Desain kartu')}</FieldLabel>
-            <CardPreview theme={curTheme} name={name.trim()} label={t(ACC_TYPES[type].label)} />
-            <ThemeGrid value={curTheme.id} onChange={setPick} />
           </div>
           <div className="grid gap-2">
             <FieldLabel htmlFor="acc-open" hint={t('boleh negatif')}>{t('Saldo awal')}</FieldLabel>
@@ -127,10 +114,10 @@ export function AccountFormDialog({ account, open, onClose }: { account: Account
 }
 
 /** Adjust balance dialog: enter the real balance, the difference is recorded as an adjustment transaction. */
-export function AdjustDialog({ account, open, onClose }: { account: Account; open: boolean; onClose: () => void }) {
+export function AdjustDialog({ account, open, onClose }: { account: AccountView; open: boolean; onClose: () => void }) {
   const { t } = useT()
-  const { S, mutate } = useApp()
-  const cur = balances(S)[account.id] ?? 0
+  const { mutate } = useApp()
+  const cur = account.balance
   const [v, setV] = useState('')
   const [date, setDate] = useState(today())
   const [err, setErr] = useState('')

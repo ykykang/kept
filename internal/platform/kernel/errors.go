@@ -19,9 +19,16 @@ const (
 )
 
 // Error is a domain/application error. Msg is shown to the user as-is.
+//
+// Code is the machine-readable identity of the failure (snake_case, stable: clients
+// switch on it, never on Msg). It defaults to the Kind's name; WithCode gives a
+// specific one. Params carries the dynamic parts a client needs to render its own
+// message (names, amounts, limits).
 type Error struct {
 	Kind       Kind
 	Msg        string
+	Code       string
+	Params     map[string]any
 	RetryAfter int // seconds; only for KindRateLimited
 }
 
@@ -55,4 +62,44 @@ func Forbidden(format string, a ...any) error {
 // retryAfter seconds.
 func RateLimited(retryAfter int) error {
 	return &Error{Kind: KindRateLimited, Msg: "too many attempts, try again later", RetryAfter: retryAfter}
+}
+
+// WithCode attaches a specific machine-readable code (and optional key/value params)
+// to a kernel error; any other error is returned unchanged.
+//
+//	return kernel.WithCode(kernel.Conflict("account is in use"), "account_in_use")
+func WithCode(err error, code string, kv ...any) error {
+	e, ok := err.(*Error)
+	if !ok {
+		return err
+	}
+	e.Code = code
+	for i := 0; i+1 < len(kv); i += 2 {
+		if k, ok := kv[i].(string); ok {
+			if e.Params == nil {
+				e.Params = map[string]any{}
+			}
+			e.Params[k] = kv[i+1]
+		}
+	}
+	return e
+}
+
+// DefaultCode is the code of an error that has no specific one.
+func (k Kind) DefaultCode() string {
+	switch k {
+	case KindNotFound:
+		return "not_found"
+	case KindConflict:
+		return "conflict"
+	case KindUnavailable:
+		return "unavailable"
+	case KindUnauthorized:
+		return "unauthorized"
+	case KindForbidden:
+		return "forbidden"
+	case KindRateLimited:
+		return "rate_limited"
+	}
+	return "invalid"
 }

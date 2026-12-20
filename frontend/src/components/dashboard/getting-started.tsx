@@ -5,14 +5,14 @@ import { startTour } from '@/components/product-tour'
 import { Button } from '@/components/ui/button'
 import { useApp } from '@/lib/app-context'
 import { useBudgetMode } from '@/lib/budget-mode'
-import { budgetCalc } from '@/lib/calc'
 import { useT } from '@/lib/i18n'
+import type { PeriodSummary } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 interface Step { key: string; title: string; desc: string; done: boolean; cta: string; run: () => void }
 
 /** List of first steps for new users. Disappears on its own when all are done, or when dismissed. */
-export function GettingStarted({ month, onActive }: { month: string; onActive?: (active: boolean) => void }) {
+export function GettingStarted({ month, summary, onActive }: { month: string; summary: PeriodSummary; onActive?: (active: boolean) => void }) {
   const { t } = useT()
   const { S, user, features, setView, openTxForm } = useApp()
   const [bmode] = useBudgetMode(user?.id)
@@ -20,8 +20,8 @@ export function GettingStarted({ month, onActive }: { month: string; onActive?: 
 
   const steps: Step[] = [
     { key: 'acc', title: 'Tambah akun', desc: 'Rekening, e-wallet, atau dompet tunai.', done: S.accounts.length > 0, cta: 'Tambah', run: () => setView('accounts') },
-    { key: 'tx', title: 'Catat transaksi pertama', desc: 'Ketik di kolom atas, mis. “makan 25rb”.', done: S.tx.length > 0, cta: 'Catat', run: () => openTxForm() },
-    ...(features.budget ? [{ key: 'budget', title: 'Atur budget bulanan', desc: 'Batasi pengeluaran per kategori.', done: bmode === 'kategori' ? S.categories.some(c => c.limit > 0) : budgetCalc(S, month).base > 0, cta: 'Atur', run: () => setView('budget') }] : []),
+    { key: 'tx', title: 'Catat transaksi pertama', desc: 'Ketik di kolom atas, mis. “makan 25rb”.', done: S.transactionCount > 0, cta: 'Catat', run: () => openTxForm() },
+    ...(features.budget ? [{ key: 'budget', title: 'Atur budget bulanan', desc: 'Batasi pengeluaran per kategori.', done: bmode === 'kategori' ? S.categories.some(c => c.limit > 0) : (S.budgetBase[month] > 0 || summary.budgetIncome > 0), cta: 'Atur', run: () => setView('budget') }] : []),
     ...(features.goals ? [{ key: 'goal', title: 'Buat tujuan tabungan', desc: 'Dana darurat, liburan, atau lainnya.', done: S.goals.length > 0, cta: 'Buat', run: () => setView('goals') }] : []),
     ...(features.recurring ? [{ key: 'rec', title: 'Tambah tagihan berulang', desc: 'Gaji, langganan, atau cicilan.', done: S.recurring.length > 0, cta: 'Tambah', run: () => setView('recurring') }] : []),
   ]

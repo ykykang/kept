@@ -33,8 +33,12 @@ func Conn(ctx context.Context, fallback Execer) Execer {
 	return fallback
 }
 
-// UnitOfWork runs a function inside a single transaction.
-type UnitOfWork struct{ DB *sql.DB }
+// UnitOfWork runs a function inside a single transaction. DB is the writer pool;
+// Read (optional) is a separate pool of read-only connections used by View.
+type UnitOfWork struct {
+	DB   *sql.DB
+	Read *sql.DB
+}
 
 // Do commits if fn succeeds, rolls back on error. If the context is already inside
 // a transaction, fn joins that transaction (no nested transactions).
@@ -51,4 +55,24 @@ func (u UnitOfWork) Do(ctx context.Context, fn func(ctx context.Context) error) 
 		return err
 	}
 	return tx.Commit()
+}
+
+// View runs fn inside a read-only transaction on the reader pool. SQLite (WAL) lets
+// readers run concurrently with the single writer and with each other, and every
+// query inside fn sees one consistent snapshot. fn must not write: the reader
+// connections are opened with query_only. Inside an existing transaction (Do or View)
+// fn just joins it. Without a reader pool, View falls back to Do.
+func (u UnitOfWork) View(ctx context.Context, fn func(ctx context.Context) error) error {
+	if _, ok := ctx.Value(ctxKey{}).(Execer); ok {
+		return fn(ctx)
+	}
+	if u.Read == nil {
+		return u.Do(ctx, fn)
+	}
+	tx, err := u.Read.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	return fn(With(ctx, tx))
 }

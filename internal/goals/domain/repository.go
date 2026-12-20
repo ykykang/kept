@@ -18,4 +18,17 @@ type Repository interface {
 	ClearAccount(ctx context.Context, owner, acc string) error
 	// Rescale multiplies target and saved by factor, rounded to decimals.
 	Rescale(ctx context.Context, owner string, factor float64, decimals int) error
+	// PendingBaselines lists goals (of every owner) that are linked to an account but still
+	// track its whole balance from before goals were funded by tagged transactions.
+	PendingBaselines(ctx context.Context) ([]OwnedGoal, error)
+	// SetBaseline stores the starting amount of a pending goal and marks it done.
+	SetBaseline(ctx context.Context, owner, id string, saved float64) error
+	// SettleUnlinked marks goals without an account as done; they had nothing to capture.
+	SettleUnlinked(ctx context.Context) error
+}
+
+// OwnedGoal is a goal together with its owner.
+type OwnedGoal struct {
+	Owner string
+	Goal  Goal
 }

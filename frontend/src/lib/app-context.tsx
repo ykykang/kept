@@ -7,6 +7,7 @@ import { currentPeriod, setCurrency, setFx, setMasked, today } from '@/lib/forma
 import { multiCurrency } from '@/lib/calc'
 import { resolveFeatures, type ExplicitFeatures, type FeatureKey, type FeatureMap } from '@/lib/features'
 import { LEGACY_NAMES, configurePrefs, loadPrefs, usePref, usePrefScope } from '@/lib/prefs'
+import { useRecentTx } from '@/lib/ledger'
 import type { AppState, Tx, User, View, Recurring } from '@/lib/types'
 
 export interface TxFormOpts {
@@ -16,6 +17,8 @@ export interface TxFormOpts {
   rec?: boolean
   /** initial values for a new transaction, e.g. {type:'transfer', to: accId} */
   preset?: Partial<Tx & Recurring>
+  /** the transaction being edited, when the caller already has it (saves fetching it by id) */
+  tx?: Tx
 }
 
 type Status = 'loading' | 'anon' | 'authed' | 'error'
@@ -26,6 +29,8 @@ interface Ctx {
   errorMessage: string
   user: User | null
   S: AppState
+  /** the newest transactions (the last few hundred): what suggestions and favourites are learned from */
+  recent: Tx[]
   month: string
   setMonth: (m: string) => void
   /** start day of the monthly period (1 = calendar) */
@@ -58,9 +63,12 @@ interface Ctx {
 }
 
 export const emptyState: AppState = {
-  accounts: [], tx: [], recurring: [], buckets: [], categories: [], incomeTypes: [], budgetBase: {}, goals: [], snapshots: [], loans: [], invEvents: [], invPrices: [],
+  accounts: [], recurring: [], buckets: [], categories: [], incomeTypes: [], budgetBase: {}, goals: [], loans: [], transactionCount: 0,
   currency: 'IDR', fx: {}, fxManual: [], fxUpdated: '',
 }
+
+/** How many of the newest transactions suggestions and favourites look at. */
+const RECENT = 300
 
 const AppCtx = createContext<Ctx>(null as unknown as Ctx)
 export const useApp = () => useContext(AppCtx)
@@ -96,6 +104,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => { window.removeEventListener('popstate', on); window.removeEventListener('hashchange', on) }
   }, [])
   const [txForm, setTxForm] = useState<TxFormOpts | null>(null)
+  const recent = useRecentTx(RECENT, S, status === 'authed')
   const [paletteOpen, setPaletteOpen] = useState(false)
   useEffect(() => { setTxForm(null) }, [view])
   const [hideAmounts, setHideAmounts] = usePref<boolean>('general', 'hideAmounts', false)
@@ -116,8 +125,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => { setUnauthorizedHandler(() => toAnon('Sesi berakhir, silakan masuk lagi')) }, [toAnon])
 
   const reload = useCallback(async () => {
-    const s = await api<AppState>('GET', '/api/state')
-    setS({ ...emptyState, ...s, budgetBase: s.budgetBase ?? {}, goals: s.goals ?? [], snapshots: s.snapshots ?? [], loans: s.loans ?? [] })
+    setS({ ...emptyState, ...await api<AppState>('GET', '/api/v1/bootstrap') })
   }, [])
 
   // shell settings are loaded before display (menu, start of month, language); the rest load per page
@@ -178,12 +186,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [toAnon])
 
   const value = useMemo<Ctx>(() => ({
-    status, authMessage, errorMessage, user, S, month, setMonth, cycle, setCycle, view, setView,
+    status, authMessage, errorMessage, user, S, recent, month, setMonth, cycle, setCycle, view, setView,
     txForm, openTxForm: (o = {}) => setTxForm(o), closeTxForm: () => setTxForm(null),
     reload, mutate, onAuthed, logout, retry: boot, paletteOpen, setPaletteOpen,
     features, setFeature, hideAmounts, setHideAmounts,
     refreshUser: async () => { try { const me = await api<{ user: User }>('GET', '/api/auth/me'); setUser(me.user) } catch { /* ignore */ } },
-  }), [status, paletteOpen, features, setFeature, hideAmounts, setHideAmounts, authMessage, errorMessage, user, S, month, cycle, view, txForm, reload, mutate, onAuthed, logout, boot])
+  }), [status, paletteOpen, features, setFeature, hideAmounts, setHideAmounts, authMessage, errorMessage, user, S, recent, month, cycle, view, txForm, reload, mutate, onAuthed, logout, boot])
 
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>
 }

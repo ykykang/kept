@@ -5,9 +5,11 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/base64"
+	"io"
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -15,6 +17,8 @@ import (
 
 // minGzip: responses below this size are not worth compressing.
 const minGzip = 1024
+
+var gzipPool = sync.Pool{New: func() any { return gzip.NewWriter(io.Discard) }}
 
 // bufWriter buffers the response so the ETag can be computed from its body.
 type bufWriter struct {
@@ -61,9 +65,11 @@ func ConditionalGET(next http.Handler) http.Handler {
 			h.Set("Content-Encoding", "gzip")
 			h.Del("Content-Length")
 			w.WriteHeader(200)
-			gz := gzip.NewWriter(w)
+			gz := gzipPool.Get().(*gzip.Writer) // a fresh gzip.Writer allocates ~800 KB
+			gz.Reset(w)
 			gz.Write(bw.buf.Bytes())
 			gz.Close()
+			gzipPool.Put(gz)
 			return
 		}
 		w.WriteHeader(200)

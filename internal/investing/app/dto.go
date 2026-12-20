@@ -51,3 +51,44 @@ func HoldingValue(events []EventView, prices map[string]float64, end string, mar
 	}
 	return domain.HoldingValue(ds, prices, end, market)
 }
+
+// PositionView is one holding as the client shows it. Price and PriceDate are null until a price is entered.
+type PositionView struct {
+	Acc       string   `json:"acc"`
+	Ticker    string   `json:"ticker"`
+	Qty       float64  `json:"qty"`
+	Cost      float64  `json:"cost"`
+	Avg       float64  `json:"avg"`
+	Price     *float64 `json:"price"`
+	PriceDate *string  `json:"priceDate"`
+	Value     float64  `json:"value"`
+	PL        float64  `json:"pl"`
+	PLPct     float64  `json:"plPct"`
+	Div       float64  `json:"div"`
+	DivYear   float64  `json:"divYear"`
+	Realized  float64  `json:"realized"`
+}
+
+// AccountTotalView is the stock value, cost and unrealised result of one account.
+type AccountTotalView struct {
+	Value float64 `json:"value"`
+	Cost  float64 `json:"cost"`
+	PL    float64 `json:"pl"`
+}
+
+// PortfolioView is every position worked out by the server: all of them (closed ones keep their dividends
+// and realised profit), the open ones biggest first, and the totals per account.
+type PortfolioView struct {
+	Positions []PositionView              `json:"positions"`
+	Open      []PositionView              `json:"open"`
+	ByAcc     map[string]AccountTotalView `json:"byAcc"`
+}
+
+func positionViews(l []domain.Holding) []PositionView {
+	out := make([]PositionView, len(l))
+	for i, h := range l {
+		out[i] = PositionView{Acc: h.Acc, Ticker: h.Ticker, Qty: h.Qty, Cost: h.Cost, Avg: h.Avg, Price: h.Price, PriceDate: h.PriceDate,
+			Value: h.Value, PL: h.PL, PLPct: h.PLPct, Div: h.Div, DivYear: h.DivYear, Realized: h.Realized}
+	}
+	return out
+}

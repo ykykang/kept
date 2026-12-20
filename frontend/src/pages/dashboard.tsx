@@ -12,8 +12,9 @@ import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useApp } from '@/lib/app-context'
-import { accCur, accName, balances, bamt, categoryBudget, val, budgetCalc, catOf, inMonth, isAdjust, monthExpense, monthIncome, portfolio, totals } from '@/lib/calc'
-import { addDays, convert, currentPeriod, dateLabel, daysBetween, fmt, monthLabel, parseDate, today } from '@/lib/format'
+import { accCur, accName, balances, bamt, categoryBudget, budgetCalc, catOf } from '@/lib/calc'
+import { addDays, convert, currentPeriod, dateLabel, daysBetween, fmt, monthLabel, parseDate, periodEnd, periodStart, today } from '@/lib/format'
+import { emptyInvestments, useInvestments, useMonthSummary, useNetworth, useRecentInPeriod } from '@/lib/ledger'
 import { catTone, toneBar } from '@/components/category-budget'
 import { useBudgetMode } from '@/lib/budget-mode'
 import { useT } from '@/lib/i18n'
@@ -27,9 +28,16 @@ export default function DashboardPage() {
   const [gsActive, setGsActive] = useState(false)
   const first = user?.name?.trim().split(/\s+/)[0] ?? ''
   const isNow = month === currentPeriod()
-  const calc = budgetCalc(S, month)
-  const catBudget = categoryBudget(S, month)
-  const inc = monthIncome(S, month), exp = monthExpense(S, month), diff = inc - exp
+  // everything that adds up the history is worked out by the server; S (reloaded after every change) triggers the refetch
+  const monthSum = useMonthSummary(month, S)
+  const worth = useNetworth(S)
+  const invest = useInvestments(S)
+  const preview = useRecentInPeriod(periodStart(month), periodEnd(month), 8, S)
+  const sum = monthSum.summary
+  const loading = !monthSum.ready || !worth.ready || monthSum.refreshing
+  const calc = budgetCalc(S, month, sum)
+  const catBudget = categoryBudget(S, sum)
+  const inc = sum.income, exp = sum.expense, diff = inc - exp
   const spent = calc.rows.reduce((s, r) => s + r.spent, 0)
   const when = isNow ? t('bulan ini') : t('di {month}', { month: monthLabel(month) })
 
@@ -59,8 +67,8 @@ export default function DashboardPage() {
     )
   }
 
-  const total = totals(S).total
-  const snaps = (S.snapshots ?? []).slice(-12)
+  const total = worth.data?.total ?? 0
+  const snaps = (worth.data?.snapshots ?? []).slice(-12)
   const series = snaps.map(s => s.book)
   const prev = snaps.length >= 2 ? series[series.length - 2] : null
   const change = prev == null ? null : total - prev
@@ -68,42 +76,33 @@ export default function DashboardPage() {
   const dim = (() => { const { y, m } = parseDate(month + '-01'); return new Date(y, m, 0).getDate() })()
   const pace = isNow ? Math.min(new Date().getDate() / dim, 1) * 100 : null
 
-  const topCats = (() => {
-    const m = new Map<string, number>()
-    for (const x of S.tx) if (x.type === 'expense' && !isAdjust(x) && inMonth(x.date, month)) m.set(x.cat, (m.get(x.cat) ?? 0) + bamt(S, x))
-    return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)
-      .map(([id, v]) => ({ id, name: t(catOf(S, id)?.name ?? '') || t('Tanpa kategori'), v }))
-  })()
+  const topCats = Object.entries(sum.expenseByCategory).sort((a, b) => b[1] - a[1]).slice(0, 5)
+    .map(([id, v]) => ({ id, name: t(catOf(S, id)?.name ?? '') || t('Tanpa kategori'), v }))
 
-  const recent = S.tx
-    .filter(x => inMonth(x.date, month))
-    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
-    .slice(0, 8)
+  const recent = preview.items
 
   const bal = balances(S)
-  const daily: Record<string, number> = {}
-  for (const x of S.tx) if (x.type === 'expense' && !isAdjust(x) && inMonth(x.date, month)) daily[x.date] = (daily[x.date] ?? 0) + bamt(S, x)
-  const pf = portfolio(S)
+  const daily = sum.expenseByDay
+  const pf = invest.data ?? emptyInvestments
   const alloc = S.accounts.map(a => ({ id: a.id, name: a.name, v: Math.max(convert((bal[a.id] ?? 0) + (pf.byAcc[a.id]?.value ?? 0), a.currency || 'IDR'), 0) })).filter(a => a.v > 0).sort((a, b) => b.v - a.v)
   const allocShown = alloc.length > 5 ? [...alloc.slice(0, 5), { id: 'rest', name: t('Lainnya'), v: alloc.slice(5).reduce((s, a) => s + a.v, 0) }] : alloc
   const goalRows = S.goals.map(g => {
-    const acc = S.accounts.find(a => a.id === g.acc)
-    const cur = acc ? convert(val(acc, bal), acc.currency || 'IDR') : g.saved
+    const cur = g.progress
     return { id: g.id, name: g.name, pct: g.target > 0 ? Math.min(Math.max(cur / g.target, 0), 1) : 0, left: Math.max(g.target - cur, 0), dl: g.deadline || '9' }
   }).filter(g => g.pct < 1).sort((a, b) => (a.dl < b.dl ? -1 : 1)).slice(0, 4)
   const lead = isNow ? t('Bulan ini') : monthLabel(month)
   const t0 = today()
   const upcoming = features.recurring ? S.recurring.filter(r => r.active).sort((a, b) => (a.next < b.next ? -1 : 1)).slice(0, 4) : []
-  const biggest = S.tx.filter(x => x.type === 'expense' && !isAdjust(x) && inMonth(x.date, month)).sort((a, b) => bamt(S, b) - bamt(S, a)).slice(0, 3)
+  const biggest = sum.largest
   const dayLabel = (d: string) => d === t0 ? t('Hari ini') : d === addDays(t0, -1) ? t('Kemarin') : dateLabel(d)
 
   return (
-    <div className="flex flex-col gap-8">
+    <div aria-busy={loading} className={cn('flex flex-col gap-8 transition-opacity duration-200', loading && 'opacity-60')}>
       {header}
 
       <InboxCard suppressed={gsActive} />
 
-      <GettingStarted month={month} onActive={setGsActive} />
+      <GettingStarted month={month} summary={sum} onActive={setGsActive} />
 
       <p className="max-w-3xl text-2xl leading-snug font-medium tracking-tight text-balance md:text-4xl">
         <span className="text-muted-foreground">{lead}, {t('kamu menerima')}</span> <span className="text-income">{fmt(inc)}</span>{' '}
@@ -248,7 +247,7 @@ export default function DashboardPage() {
                         || (x.type === 'income' ? (x.itype ? t(x.itype) : t('Pemasukan')) : x.type === 'transfer' ? t('Transfer') : t('Pengeluaran'))
                       const acc = x.type === 'transfer' ? `${accName(S, x.acc)} → ${accName(S, x.to)}` : accName(S, x.acc)
                       return (
-                        <TableRow key={x.id} className="cursor-pointer hover:bg-muted/40" onClick={() => openTxForm({ id: x.id })}>
+                        <TableRow key={x.id} className="cursor-pointer hover:bg-muted/40" onClick={() => openTxForm({ id: x.id, tx: x })}>
                           <TableCell className="max-w-0 min-w-32 px-4 py-3 whitespace-normal">
                             <div className="truncate font-medium">{title}</div>
                             <div className="truncate text-xs text-muted-foreground">{acc}<span className="sm:hidden"> · {dayLabel(x.date)}</span></div>

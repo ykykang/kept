@@ -54,7 +54,7 @@ func (a *Account) Validate(validCurrency func(string) bool, allowReceivable bool
 		a.Currency = "IDR"
 	}
 	if !validCurrency(a.Currency) {
-		return kernel.Invalid("unsupported currency")
+		return kernel.WithCode(kernel.Invalid("unsupported currency"), "unsupported_currency")
 	}
 	if a.Due != "" && !ValidDate(a.Due) {
 		return kernel.Invalid("due must be empty or in YYYY-MM-DD format")

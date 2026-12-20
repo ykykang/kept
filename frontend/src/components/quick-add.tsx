@@ -19,13 +19,13 @@ const TYPE_LABEL = { expense: 'Pengeluaran', income: 'Pemasukan', transfer: 'Tra
 /** Quick-add bar: "makan 25rb bca" then Enter. */
 export function QuickAdd() {
   const { t } = useT()
-  const { S, mutate, openTxForm } = useApp()
+  const { S, recent, mutate, openTxForm } = useApp()
   const [text, setText] = useState('')
   const [focus, setFocus] = useState(false)
   const [busy, setBusy] = useState(false)
   const ref = useRef<HTMLInputElement>(null)
-  const favs = useMemo(() => favorites(S), [S])
-  const parsedRaw = useMemo(() => (text.trim() ? parseQuick(text, S) : null), [text, S])
+  const favs = useMemo(() => favorites(S, recent), [S, recent])
+  const parsedRaw = useMemo(() => (text.trim() ? parseQuick(text, S, recent) : null), [text, S, recent])
   // the account can be picked manually via cards; reset when the text mentions another account
   const [accPick, setAccPick] = useState('')
   useEffect(() => { setAccPick('') }, [parsedRaw?.acc])
@@ -70,11 +70,13 @@ export function QuickAdd() {
     if (!ok) return false
     rememberUsed(p)
     const id = created?.id
-    toast.success(t('Tercatat'), {
-      description: savedFeedback(S, { ...p, id }) || undefined,
+    const opts = {
       duration: 8000,
       action: id ? { label: t('Urungkan'), onClick: () => { void mutate(() => api('DELETE', '/api/transactions/' + id), t('Dibatalkan')) } } : undefined,
-    })
+    }
+    // the toast is up at once; the month total and streak (worked out by the server) join it when they arrive
+    const toastId = toast.success(t('Tercatat'), opts)
+    void savedFeedback(S, p).then(description => { if (description) toast.success(t('Tercatat'), { ...opts, id: toastId, description }) })
     return true
   }
 

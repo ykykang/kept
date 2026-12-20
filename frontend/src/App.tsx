@@ -1,5 +1,5 @@
 import { Loader2Icon } from 'lucide-react'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { usePref } from '@/lib/prefs'
 import { AppSidebar } from '@/components/app-sidebar'
 import { CommandPalette } from '@/components/command-palette'
@@ -56,6 +56,21 @@ function Shell() {
     return () => window.removeEventListener('keydown', h)
   }, [status, openTxForm, setPaletteOpen])
 
+  // The form opens over the current page, which stays mounted (hidden): its filters, loaded rows and scroll
+  // position are all still there when the form closes, instead of the page rebuilding from a blank state.
+  const formOpen = !!txForm
+  const savedScroll = useRef<{ view: string; y: number } | null>(null)
+  useEffect(() => {
+    if (formOpen) {
+      savedScroll.current = { view, y: window.scrollY }
+      window.scrollTo(0, 0)
+      return
+    }
+    const s = savedScroll.current
+    savedScroll.current = null
+    if (s && s.view === view) window.scrollTo(0, s.y)
+  }, [formOpen, view])
+
   useEffect(() => { window.scrollTo(0, 0) }, [view])
 
   if (status === 'loading') {
@@ -90,7 +105,8 @@ function Shell() {
           <div data-tour="quick-add" className="flex min-w-0 flex-1 justify-center"><QuickAdd /></div>
         </header>
         <div className="flex w-full flex-1 flex-col gap-6 px-4 pb-28 pt-2 md:px-8 md:pb-10 md:pt-4">
-          {txForm ? <TxFormPage /> : <div key={view} data-tour="page" className="flex flex-1 flex-col gap-6 animate-in fade-in slide-in-from-bottom-1 duration-300"><Page /></div>}
+          {txForm && <TxFormPage />}
+          <div key={view} data-tour="page" style={txForm ? { display: 'none' } : undefined} className="flex flex-1 flex-col gap-6 animate-in fade-in slide-in-from-bottom-1 duration-300"><Page /></div>
         </div>
       </SidebarInset>
       <div className="print:hidden"><MobileNav /></div>

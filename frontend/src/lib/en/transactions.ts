@@ -1,5 +1,6 @@
 export const transactions: Record<string, string> = {
   'Semua': 'All',
+  'Transaksi tidak ditemukan': 'Transaction not found',
   'Keluar': 'Expense',
   'Masuk': 'Income',
   'Transfer': 'Transfer',
@@ -14,6 +15,10 @@ export const transactions: Record<string, string> = {
   'Catatan': 'Note',
   'Transaksi': 'Transactions',
   'Ekspor CSV': 'Export CSV',
+  'Gagal mengekspor': 'Export failed',
+  'Muat lebih banyak': 'Load more',
+  'Gagal memuat transaksi': 'Could not load transactions',
+  'Gagal memuat akun': 'Could not load accounts',
   'Impor CSV': 'Import CSV',
   'Tambah transaksi': 'Add transaction',
   'Cari catatan atau kategori': 'Search notes or categories',

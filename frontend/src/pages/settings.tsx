@@ -24,7 +24,7 @@ import { useApp } from '@/lib/app-context'
 import { FEATURES } from '@/lib/features'
 import { convert, CURRENCIES, currentPeriod, monthLabel, today } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import type { AppState, Bucket, Category } from '@/lib/types'
+import type { Bucket, Category } from '@/lib/types'
 
 /* ---------- util ---------- */
 
@@ -50,26 +50,6 @@ function ConfirmDialog({ open, onOpenChange, title, description, confirmLabel, o
       </DialogContent>
     </Dialog>
   )
-}
-
-const rid = () => Math.random().toString(36).slice(2, 10)
-
-function defaultState(): AppState {
-  const c = (name: string, bucket: string): Category => ({ id: rid() + rid(), name, bucket, limit: 0 })
-  return {
-    buckets: [
-      { id: 'need', name: 'Need', pct: 50 }, { id: 'want', name: 'Want', pct: 20 },
-      { id: 'sosial', name: 'Sosial', pct: 10 }, { id: 'goal', name: 'Goal', pct: 20 },
-    ],
-    categories: [
-      c('Makan', 'need'), c('Transport', 'need'), c('Tagihan', 'need'), c('Tempat tinggal', 'need'),
-      c('Hiburan', 'want'), c('Belanja', 'want'),
-      c('Donasi', 'sosial'), c('Hadiah', 'sosial'),
-      c('Investasi / Tabungan', 'goal'), c('Dana darurat', 'goal'),
-    ],
-    incomeTypes: ['Gaji', 'Dividen', 'Capital Gain', 'Trading', 'Lainnya'],
-    accounts: [], tx: [], recurring: [], budgetBase: {}, goals: [], snapshots: [], loans: [], invEvents: [], invPrices: [], currency: 'IDR', fx: {}, fxManual: [], fxUpdated: '',
-  }
 }
 
 const blurOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => { if (e.key === 'Enter') e.currentTarget.blur() }
@@ -528,7 +508,7 @@ function DataTab() {
 
   const exportData = async () => {
     try {
-      const data = await api('GET', '/api/state')
+      const data = await api('GET', '/api/v1/export')
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
@@ -552,13 +532,13 @@ function DataTab() {
 
   const doImport = async () => {
     setBusy(true)
-    const ok = await mutate(() => api('PUT', '/api/state', pending), t('Data berhasil diimpor'))
+    const ok = await mutate(() => api('POST', '/api/v1/imports', pending), t('Data berhasil diimpor'))
     setBusy(false)
     if (ok) { setImportOpen(false); setPending(null) }
   }
   const doReset = async () => {
     setBusy(true)
-    const ok = await mutate(() => api('PUT', '/api/state', defaultState()), t('Semua data direset'))
+    const ok = await mutate(() => api('DELETE', '/api/v1/data'), t('Semua data direset'))
     setBusy(false)
     if (ok) setResetStep(0)
   }

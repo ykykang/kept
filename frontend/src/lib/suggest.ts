@@ -27,13 +27,13 @@ export function rememberUsed(t: { type: TxType; acc: string; to?: string; cat?: 
 const STOP = new Set(['dan', 'di', 'ke', 'dari', 'yang', 'untuk', 'pakai', 'via', 'the', 'bayar', 'beli'])
 const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(w => w.length >= 3 && !STOP.has(w) && !/^\d+$/.test(w))
 
-/** Category suggestion (id) from words in the note, based on frequency in the history. '' when none. */
-export function suggestCategory(S: AppState, note: string): string {
+/** Category suggestion (id) from words in the note, based on frequency in the recent history. '' when none. */
+export function suggestCategory(S: AppState, note: string, recent: readonly Tx[]): string {
   const q = words(note)
   if (!q.length) return ''
   const first = q[0]
   const score: Record<string, number> = {}
-  for (const t of S.tx) {
+  for (const t of recent) {
     if (!t.cat || !t.note) continue
     const w = words(t.note)
     if (!w.length) continue
@@ -56,11 +56,11 @@ export function shortMoney(n: number): string {
 
 export interface Favorite { key: string; label: string; tx: Pick<Tx, 'type' | 'amount' | 'acc' | 'to' | 'cat' | 'itype' | 'note'> }
 
-/** Frequently repeated transactions (>=2x in 90 days), for one-click logging chips. */
-export function favorites(S: AppState, n = 5): Favorite[] {
+/** Frequently repeated transactions (>=2x in 90 days, among the recent ones), for one-click logging chips. */
+export function favorites(S: AppState, recent: readonly Tx[], n = 5): Favorite[] {
   const since = addDays(today(), -90)
   const g = new Map<string, { count: number; last: string; t: Tx }>()
-  for (const t of S.tx) {
+  for (const t of recent) {
     if (t.date < since || t.type === 'transfer' || isAdjust(t)) continue
     // the amount is not part of the key: use the last amount
     const key = [t.type, t.acc, t.cat, t.note.trim().toLowerCase()].join('|')

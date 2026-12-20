@@ -13,7 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input'
 import { api } from '@/lib/api'
 import { useApp } from '@/lib/app-context'
-import { loanOutstanding } from '@/lib/calc'
+import { accountSelectGroups, loanOutstanding } from '@/lib/calc'
 import { addDays, fmt, parseDate, today, ymd } from '@/lib/format'
 import { tr, useT } from '@/lib/i18n'
 import type { Loan } from '@/lib/types'
@@ -31,7 +31,7 @@ function FormError({ children }: { children: string }) {
 function useAccOptions() {
   const { S } = useApp()
   const { t } = useT()
-  return [{ value: NONE, label: t('Tidak mengubah saldo akun') }, ...S.accounts.map(a => ({ value: a.id, label: a.name }))]
+  return { options: [{ value: NONE, label: t('Tidak mengubah saldo akun') }], groups: accountSelectGroups(S.accounts) }
 }
 
 /** Record/edit loan dialog. Mount with a key so state resets. */
@@ -109,7 +109,7 @@ export function LoanFormDialog({ loan, dir: initDir = 'lent', onClose }: { loan:
             </div>
             <div className="grid gap-2">
               <FieldLabel hint={t('opsional')}>{dir === 'lent' ? t('Uang keluar dari akun') : t('Uang masuk ke akun')}</FieldLabel>
-              <KvSelect value={acc} onChange={setAcc} options={accOptions} />
+              <KvSelect value={acc} onChange={setAcc} {...accOptions} />
             </div>
             <div className="grid gap-2">
               <FieldLabel htmlFor="loan-note" hint={t('opsional')}>{t('Catatan')}</FieldLabel>
@@ -169,7 +169,7 @@ export function PayDialog({ loan, onClose }: { loan: Loan; onClose: () => void }
             </div>
             <div className="grid gap-2">
               <FieldLabel hint={t('opsional')}>{lent ? t('Uang masuk ke akun') : t('Uang keluar dari akun')}</FieldLabel>
-              <KvSelect value={acc} onChange={setAcc} options={accOptions} />
+              <KvSelect value={acc} onChange={setAcc} {...accOptions} />
             </div>
             <div className="grid gap-2">
               <FieldLabel htmlFor="pay-note" hint={t('opsional')}>{t('Catatan')}</FieldLabel>

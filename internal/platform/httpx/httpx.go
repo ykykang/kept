@@ -31,12 +31,34 @@ func WriteJSON(w http.ResponseWriter, status int, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
+// errBody is the JSON shape of every error response. error is the human-readable
+// message (kept for older clients); code and params are the stable machine contract.
+type errBody struct {
+	Error  string         `json:"error"`
+	Code   string         `json:"code"`
+	Params map[string]any `json:"params,omitempty"`
+}
+
+func writeErrBody(w http.ResponseWriter, status int, code, msg string, params map[string]any) {
+	WriteJSON(w, status, errBody{Error: msg, Code: code, Params: params})
+}
+
+// WriteCode answers with an error of the standard shape for failures that do not come
+// from a use case (routing, CSRF, authentication).
+func WriteCode(w http.ResponseWriter, status int, code, msg string) {
+	writeErrBody(w, status, code, msg, nil)
+}
+
 // WriteErr maps an error to a response. kernel.Error (from the domain) is mapped
 // by its Kind; the domain does not need to know status codes.
 func WriteErr(w http.ResponseWriter, err error) {
 	var ae *APIError
 	if errors.As(err, &ae) {
-		WriteJSON(w, ae.Status, map[string]string{"error": ae.Msg})
+		code := "bad_request"
+		if ae.Status == 413 {
+			code = "payload_too_large"
+		}
+		writeErrBody(w, ae.Status, code, ae.Msg, nil)
 		return
 	}
 	var ke *kernel.Error
@@ -57,16 +79,20 @@ func WriteErr(w http.ResponseWriter, err error) {
 			status = 429
 			w.Header().Set("Retry-After", strconv.Itoa(ke.RetryAfter))
 		}
-		WriteJSON(w, status, map[string]string{"error": ke.Msg})
+		code := ke.Code
+		if code == "" {
+			code = ke.Kind.DefaultCode()
+		}
+		writeErrBody(w, status, code, ke.Msg, ke.Params)
 		return
 	}
 	msg := err.Error()
 	if strings.Contains(msg, "constraint") {
-		WriteJSON(w, 400, map[string]string{"error": "data violates a constraint: " + msg})
+		writeErrBody(w, 400, "constraint_violation", "data violates a constraint: "+msg, nil)
 		return
 	}
 	log.Printf("internal error: %v", err)
-	WriteJSON(w, 500, map[string]string{"error": "internal error"})
+	writeErrBody(w, 500, "internal", "internal error", nil)
 }
 
 // Decode reads a JSON body; returns false (after writing the error) on failure.

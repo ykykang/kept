@@ -11,6 +11,12 @@ const (
 	ItypeAdjustment = "Penyesuaian" // account balance correction
 )
 
+// CountsAsFlow: whether a transaction with this itype is real income/expense. Balance
+// corrections, loan movements and stock trades move money without earning or spending it.
+func CountsAsFlow(itype string) bool {
+	return itype != ItypeAdjustment && itype != ItypeLoan && !IsTrade(itype)
+}
+
 // IsTrade: whether this itype comes from buying/selling stocks.
 func IsTrade(itype string) bool { return itype == ItypeBuy || itype == ItypeSell }
 
@@ -26,6 +32,8 @@ type References interface {
 	// ManagedByInvestments: this transaction was created by the stock feature so it must not
 	// be edited manually.
 	ManagedByInvestments(txID string) bool
+	// GoalExists: the savings goal belongs to the transaction's owner (goals are another context).
+	GoalExists(id string) bool
 }
 
 // Transaction is a single movement of money: income, expense, or transfer.
@@ -40,11 +48,17 @@ type Transaction struct {
 	Itype  string
 	Note   string
 	Rid    string // id of the recurring schedule that produced it
+	// Goal is the savings goal this money counts toward ("" = none). Income and transfers add to
+	// the goal, an expense takes from it.
+	Goal string
 	// ToAmount: amount received by the destination account (cross-currency transfers only; 0 = same as Amount).
 	ToAmount float64
 	// OrigAmount/OrigCur: original amount when paid in a currency other than the account's.
 	OrigAmount float64
 	OrigCur    string
+	// Seq is the recording order (higher = recorded later). The repository fills it when
+	// reading a page; it is what makes "newest first" stable within a single date.
+	Seq int64
 }
 
 // validateMovement holds the rules shared by transactions and recurring transactions.
@@ -55,17 +69,17 @@ func validateMovement(ref References, typ string, amount float64, acc, to, cat *
 		return kernel.Invalid("type must be income, expense, or transfer")
 	}
 	if !(amount > 0) {
-		return kernel.Invalid("amount must be > 0")
+		return kernel.WithCode(kernel.Invalid("amount must be > 0"), "amount_not_positive")
 	}
 	if !ref.AccountExists(*acc) {
-		return kernel.Invalid("source account not found")
+		return kernel.WithCode(kernel.Invalid("source account not found"), "account_not_found")
 	}
 	if typ == "transfer" {
 		if *to == "" || *to == *acc {
 			return kernel.Invalid("transfer needs a destination account different from the source")
 		}
 		if !ref.AccountExists(*to) {
-			return kernel.Invalid("destination account not found")
+			return kernel.WithCode(kernel.Invalid("destination account not found"), "account_not_found")
 		}
 	} else {
 		*to = ""
@@ -80,10 +94,13 @@ func validateMovement(ref References, typ string, amount float64, acc, to, cat *
 // is accepted, but references and amounts are still checked.
 func (t *Transaction) Validate(ref References) error {
 	if !ValidDate(t.Date) {
-		return kernel.Invalid("date must be in YYYY-MM-DD format")
+		return kernel.WithCode(kernel.Invalid("date must be in YYYY-MM-DD format"), "invalid_date")
 	}
 	if err := validateMovement(ref, t.Type, t.Amount, &t.Acc, &t.To, &t.Cat); err != nil {
 		return err
+	}
+	if t.Goal != "" && !ref.GoalExists(t.Goal) {
+		return kernel.WithCode(kernel.Invalid("goal not found"), "goal_not_found")
 	}
 	return t.normalizeFx(ref)
 }
@@ -109,7 +126,7 @@ func (t *Transaction) normalizeFx(ref References) error {
 	}
 	ac := ref.AccountCurrency(t.Acc)
 	if t.OrigCur != "" && !ref.ValidCurrency(t.OrigCur) {
-		return kernel.Invalid("unsupported currency")
+		return kernel.WithCode(kernel.Invalid("unsupported currency"), "unsupported_currency")
 	}
 	if t.OrigCur == "" || t.OrigCur == ac || t.OrigAmount == 0 || t.Type == "transfer" {
 		t.OrigCur, t.OrigAmount = "", 0

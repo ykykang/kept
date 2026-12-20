@@ -80,7 +80,7 @@ func TestLoansCRUDAndTx(t *testing.T) {
 	if ltx == nil || ltx.Type != "expense" || ltx.Acc != "bca" || ltx.Note != "Pinjaman ke Budi" || ltx.Date != "2026-01-10" || ltx.Cat != "" {
 		t.Fatalf("tx lent: %+v", ltx)
 	}
-	if raw := a.expect(200, A, "GET", "/api/state", nil); strings.Contains(raw, "tx_id") || strings.Contains(raw, "txId") {
+	if raw := a.expect(200, A, "GET", "/api/v1/export", nil); strings.Contains(raw, "tx_id") || strings.Contains(raw, "txId") {
 		t.Fatal("tx_id bocor")
 	}
 
@@ -206,7 +206,7 @@ func TestPinjamanManualRejected(t *testing.T) {
 	a.expect(400, A, "PUT", "/api/income-types", []string{"Penyesuaian"})
 	a.expect(200, A, "PUT", "/api/income-types", []string{"Gaji"})
 	// import may carry Pinjaman
-	a.expect(200, A, "PUT", "/api/state", State{
+	a.expect(200, A, "POST", "/api/v1/imports", State{
 		Accounts: []Account{{ID: "x", Name: "X", Type: "bank"}},
 		Tx:       []Tx{{ID: "t", Type: "income", Date: "2026-01-01", Amount: 5, Acc: "x", Itype: "Pinjaman"}},
 	})
@@ -360,7 +360,7 @@ func TestMigrateReceivableSingleLinked(t *testing.T) {
 		Accounts: []Account{{ID: "b", Name: "B", Type: "bank", Opening: 10}, {ID: "r", Name: "Siti", Type: "receivable", Opening: 25}},
 		Tx:       []Tx{{ID: "x", Type: "transfer", Date: "2026-01-01", Amount: 5, Acc: "b", To: "r"}},
 	}
-	a.expect(200, A, "PUT", "/api/state", in)
+	a.expect(200, A, "POST", "/api/v1/imports", in)
 	st = a.state(A)
 	if len(st.Accounts) != 1 || len(st.Loans) != 1 || st.Loans[0].Person != "Siti" || st.Loans[0].Amount != 30 || balances(st)["b"] != 5 {
 		t.Fatalf("impor receivable: %+v", st)
@@ -375,7 +375,7 @@ func TestLoansStateRoundtrip(t *testing.T) {
 	a.expect(201, A, "POST", "/api/loans/l/payments", map[string]any{"id": "p", "amount": 20, "date": "2026-01-05", "acc": "x", "note": "pn"})
 	st := a.state(A)
 	nTx := len(st.Tx)
-	a.expect(200, A, "PUT", "/api/state", st)
+	a.expect(200, A, "POST", "/api/v1/imports", st)
 	st2 := a.state(A)
 	if len(st2.Tx) != nTx { // no duplicate tx
 		t.Fatalf("tx ganda: %d vs %d", len(st2.Tx), nTx)
@@ -392,7 +392,7 @@ func TestLoansStateRoundtrip(t *testing.T) {
 	// payments exceeding amount are rejected
 	bad := st
 	bad.Loans = []lendingapp.LoanView{{ID: "z", Person: "Z", Dir: "lent", Amount: 5, Date: "2026-01-01", Payments: []lendingapp.PaymentView{{ID: "q", Date: "2026-01-02", Amount: 6}}}}
-	a.expect(400, A, "PUT", "/api/state", bad)
+	a.expect(400, A, "POST", "/api/v1/imports", bad)
 	if len(a.state(A).Loans) != 1 {
 		t.Fatal("rollback impor gagal")
 	}

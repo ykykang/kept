@@ -45,24 +45,41 @@ type Service struct {
 
 func NewService(uow UnitOfWork, repo domain.Repository) *Service { return &Service{uow, repo} }
 
-// Sync fills in missing past-month snapshots (at most 36 months), upserts the
-// current month, and returns all snapshots. Past snapshots are never
-// overwritten, so history stays stable even when rates change later.
+// Sync brings the stored snapshots up to date and returns them: it fills in missing
+// past months (at most 36) and refreshes the current month. It reads first and only
+// opens a write transaction when something actually changed, so the common case (a
+// read with no new data) costs no write and no commit.
 func (s *Service) Sync(ctx context.Context, owner string, in Inputs) ([]SnapshotView, error) {
 	cur := in.Today[:7]
-	err := s.uow.Do(ctx, func(ctx context.Context) error {
-		past := domain.Backfill(in.Movements, cur, func(month, end string, bal map[string]float64) domain.Snapshot {
-			book := in.Holdings(end, false)
-			return domain.Build(month, in.Accounts, bal, book, book, in.Receivable(end), in.Convert, in.Base)
-		})
-		for _, sn := range past {
+	stored, err := s.repo.List(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	have := make(map[string]domain.Snapshot, len(stored))
+	for _, sn := range stored {
+		have[sn.Month] = sn
+	}
+	var missing []domain.Snapshot
+	for _, sn := range domain.Backfill(in.Movements, cur, func(month, end string, bal map[string]float64) domain.Snapshot {
+		book := in.Holdings(end, false)
+		return domain.Build(month, in.Accounts, bal, book, book, in.Receivable(end), in.Convert, in.Base)
+	}) {
+		if _, ok := have[sn.Month]; !ok {
+			missing = append(missing, sn)
+		}
+	}
+	const farFuture = "9999-12-31"
+	now := domain.Build(cur, in.Accounts, domain.Balances(in.Movements),
+		in.Holdings(farFuture, false), in.Holdings(farFuture, true), in.Receivable(farFuture), in.Convert, in.Base)
+	if old, ok := have[cur]; ok && old == now && len(missing) == 0 {
+		return views(stored), nil
+	}
+	err = s.uow.Do(ctx, func(ctx context.Context) error {
+		for _, sn := range missing {
 			if err := s.repo.InsertIfMissing(ctx, owner, sn); err != nil {
 				return err
 			}
 		}
-		const farFuture = "9999-12-31"
-		now := domain.Build(cur, in.Accounts, domain.Balances(in.Movements),
-			in.Holdings(farFuture, false), in.Holdings(farFuture, true), in.Receivable(farFuture), in.Convert, in.Base)
 		return s.repo.Upsert(ctx, owner, now)
 	})
 	if err != nil {
@@ -71,13 +88,17 @@ func (s *Service) Sync(ctx context.Context, owner string, in Inputs) ([]Snapshot
 	return s.List(ctx, owner)
 }
 
-func (s *Service) List(ctx context.Context, owner string) ([]SnapshotView, error) {
-	l, err := s.repo.List(ctx, owner)
+func views(l []domain.Snapshot) []SnapshotView {
 	out := make([]SnapshotView, len(l))
 	for i, sn := range l {
 		out[i] = view(sn)
 	}
-	return out, err
+	return out
+}
+
+func (s *Service) List(ctx context.Context, owner string) ([]SnapshotView, error) {
+	l, err := s.repo.List(ctx, owner)
+	return views(l), err
 }
 
 // Reset drops all snapshots so they are rebuilt in the new currency (wired to

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowDownLeftIcon, ArrowRightLeftIcon, ArrowUpRightIcon, FileUpIcon, HandCoinsIcon, LandmarkIcon, MoonIcon } from 'lucide-react'
 import { visibleNav } from '@/components/app-sidebar'
 import { ImportDialog } from '@/components/import-dialog'
@@ -10,7 +10,8 @@ import { useT } from '@/lib/i18n'
 import { accCur, accName, catOf } from '@/lib/calc'
 import { toggleTheme } from '@/lib/dark'
 import { dateLabel, fmt } from '@/lib/format'
-import type { TxType } from '@/lib/types'
+import { fetchTxPage, txQuery } from '@/lib/ledger'
+import type { Tx, TxType } from '@/lib/types'
 
 export function CommandPalette() {
   const { t } = useT()
@@ -27,10 +28,19 @@ export function CommandPalette() {
   })
 
   const needle = q.trim().toLowerCase()
-  const txs = needle
-    ? S.tx.filter(t => `${t.note} ${catOf(S, t.cat)?.name ?? ''} ${accName(S, t.acc)} ${t.to ? accName(S, t.to) : ''}`.toLowerCase().includes(needle))
-        .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8)
-    : []
+  // the server searches notes, income types, category and account names; typing waits a moment before asking
+  const [found, setFound] = useState<{ needle: string; items: Tx[] }>({ needle: '', items: [] })
+  useEffect(() => {
+    if (!needle) return
+    let live = true
+    const timer = setTimeout(() => {
+      fetchTxPage(txQuery({ q: needle }), '', 8)
+        .then(p => { if (live) setFound({ needle, items: p.items }) })
+        .catch(() => { if (live) setFound({ needle, items: [] }) })
+    }, 200)
+    return () => { live = false; clearTimeout(timer) }
+  }, [needle])
+  const txs = needle && found.needle === needle ? found.items : []
 
   return (
     <>
@@ -66,7 +76,7 @@ export function CommandPalette() {
           {txs.length > 0 && (
             <CommandGroup heading={t('Transaksi')}>
               {txs.map(t => (
-                <CommandItem key={t.id} value={`transaksi ${t.id} ${needle}`} onSelect={() => run(() => openTxForm({ id: t.id }))}>
+                <CommandItem key={t.id} value={`transaksi ${t.id} ${needle}`} onSelect={() => run(() => openTxForm({ id: t.id, tx: t }))}>
                   <span className="min-w-0 flex-1 truncate">{t.note || catOf(S, t.cat)?.name || accName(S, t.acc)}</span>
                   <span className="text-xs text-muted-foreground">{dateLabel(t.date)}</span>
                   <span className="num text-xs">{fmt(t.amount, accCur(S, t.acc))}</span>

@@ -1,4 +1,5 @@
 import { ArrowDownIcon, ArrowUpIcon, DownloadIcon, PrinterIcon } from 'lucide-react'
+import { toast } from 'sonner'
 import { Amount } from '@/components/amount'
 import { EmptyBox } from '@/components/dashboard/empty-box'
 import { MonthPicker } from '@/components/month-picker'
@@ -6,23 +7,20 @@ import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useApp } from '@/lib/app-context'
-import { accCur, accName, bamt, catOf, inMonth, isAdjust } from '@/lib/calc'
-import { fmt, monthLabel, shiftMonth } from '@/lib/format'
+import { accCur, accName, bamt, catOf } from '@/lib/calc'
+import { fmt, monthLabel, periodEnd, periodStart, shiftMonth } from '@/lib/format'
 import { tr, useT } from '@/lib/i18n'
-import type { AppState } from '@/lib/types'
+import { emptySummary, fetchAllTx, txQuery, useMonthSummary } from '@/lib/ledger'
+import type { PeriodSummary } from '@/lib/types'
+import { cn } from '@/lib/utils'
 import { FileTextIcon } from 'lucide-react'
 
-function summarize(S: AppState, m: string) {
-  const tx = S.tx.filter(t => inMonth(t.date, m) && !isAdjust(t))
-  const exp = tx.filter(t => t.type === 'expense')
-  const inc = tx.filter(t => t.type === 'income')
-  const byCat: Record<string, number> = {}
-  exp.forEach(t => { byCat[t.cat || ''] = (byCat[t.cat || ''] || 0) + bamt(S, t) })
+/** What a month's report shows, from the server's totals for the period. */
+function summarize(sum: PeriodSummary) {
   const byType: Record<string, number> = {}
-  inc.forEach(t => { const k = t.itype || 'Lainnya'; byType[k] = (byType[k] || 0) + bamt(S, t) })
-  const income = inc.reduce((s, t) => s + bamt(S, t), 0)
-  const expense = exp.reduce((s, t) => s + bamt(S, t), 0)
-  return { exp, income, expense, net: income - expense, rate: income > 0 ? ((income - expense) / income) * 100 : null, byCat, byType }
+  for (const [k, v] of Object.entries(sum.incomeByType)) byType[k || 'Lainnya'] = (byType[k || 'Lainnya'] || 0) + v
+  const { income, expense } = sum
+  return { exp: sum.largest, income, expense, net: income - expense, rate: income > 0 ? ((income - expense) / income) * 100 : null, byCat: sum.expenseByCategory, byType }
 }
 
 function Delta({ cur, prev, goodUp = true }: { cur: number; prev: number; goodUp?: boolean }) {
@@ -43,20 +41,27 @@ const csv = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`
 export default function ReportsPage() {
   const { S, month } = useApp()
   const { t: tl } = useT()
-  const cur = summarize(S, month)
-  const prev = summarize(S, shiftMonth(month, -1))
+  const now = useMonthSummary(month, S, { top: 10 })
+  const before = useMonthSummary(shiftMonth(month, -1), S)
+  const cur = summarize(now.data ?? emptySummary)
+  const prev = summarize(before.data ?? emptySummary)
+  const loading = !now.ready || !before.ready || now.refreshing || before.refreshing
   const bucketOf = (catId: string) => {
     const c = catOf(S, catId)
     return c ? S.buckets.find(b => b.id === c.bucket)?.name ?? '' : ''
   }
   const catRows = Object.entries(cur.byCat).sort((a, b) => b[1] - a[1])
-  const top = [...cur.exp].sort((a, b) => bamt(S, b) - bamt(S, a)).slice(0, 10)
+  const top = cur.exp
   const typeRows = Object.entries(cur.byType).sort((a, b) => b[1] - a[1])
 
-  const exportCsv = () => {
+  const exportCsv = async () => {
+    let rows: string[]
+    try {
+      const all = await fetchAllTx(txQuery({ from: periodStart(month), to: periodEnd(month) }))
+      rows = all.sort((a, b) => (a.date < b.date ? -1 : 1)).map(t =>
+        [t.date, t.type, accName(S, t.acc), t.type === 'transfer' ? accName(S, t.to) : '', catOf(S, t.cat)?.name ?? '', t.itype, t.note, t.amount, accCur(S, t.acc)].map(csv).join(','))
+    } catch (e) { toast.error(e instanceof Error ? e.message : tl('Gagal export')); return }
     const head = ['tanggal', 'jenis', 'akun', 'tujuan', 'kategori', 'jenis pemasukan', 'catatan', 'jumlah', 'mata uang'].map(h => tr(h))
-    const rows = S.tx.filter(t => inMonth(t.date, month)).sort((a, b) => (a.date < b.date ? -1 : 1)).map(t =>
-      [t.date, t.type, accName(S, t.acc), t.type === 'transfer' ? accName(S, t.to) : '', catOf(S, t.cat)?.name ?? '', t.itype, t.note, t.amount, accCur(S, t.acc)].map(csv).join(','))
     const blob = new Blob(['﻿' + [head.map(csv).join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8' })
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
@@ -78,7 +83,7 @@ export default function ReportsPage() {
   const wrap = ''
   const th = 'px-4'
 
-  if (S.tx.length === 0) {
+  if (S.transactionCount === 0) {
     return (
       <div className="flex flex-col gap-8">
         <PageHeader title={tl('Laporan')} />
@@ -88,7 +93,7 @@ export default function ReportsPage() {
   }
 
   return (
-    <div className="flex flex-col gap-8">
+    <div aria-busy={loading} className={cn('flex flex-col gap-8 transition-opacity duration-200', loading && 'opacity-60')}>
       <PageHeader
         title={tl('Laporan')}
         description={monthLabel(month)}

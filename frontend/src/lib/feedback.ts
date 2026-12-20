@@ -1,40 +1,47 @@
-import { bamt, catOf, inMonth, isAdjust } from './calc'
-import { addDays, fmt, periodOf, today } from './format'
+import { catOf } from './calc'
+import { addDays, fmt, periodEnd, periodOf, periodStart, today } from './format'
 import { tr } from './i18n'
+import { fetchPeriodSummary } from './ledger'
 import type { AppState, Tx } from './types'
 
-type NewTx = Pick<Tx, 'type' | 'date' | 'amount' | 'acc' | 'cat' | 'itype'> & { id?: string }
+type NewTx = Pick<Tx, 'type' | 'date' | 'amount' | 'acc' | 'cat' | 'itype'>
 
-/** Transactions in S plus the new tx (not doubled if the id already exists). */
-function withNew(S: AppState, tx: NewTx): NewTx[] {
-  const all: NewTx[] = tx.id && S.tx.some(t => t.id === tx.id) ? S.tx : [...S.tx, tx]
-  return all
-}
+/** How far back a streak is counted. A longer one is shown as this many days. */
+const STREAK_WINDOW = 90
 
-/** Number of consecutive days (counting back from today) with >=1 transaction, including the new tx. */
-export function streakDays(S: AppState, tx?: NewTx): number {
-  const days = new Set(S.tx.map(t => t.date))
-  if (tx) days.add(tx.date)
+/** Consecutive days, counting back from today, on which something was recorded. Today's date is `today()`. */
+export function streakDays(activeDays: readonly string[]): number {
+  const days = new Set(activeDays)
   let n = 0
   let d = today()
   while (days.has(d)) { n++; d = addDays(d, -1) }
   return n
 }
 
-/** Toast description after recording: this month's total + streak days. '' for transfers. */
-export function savedFeedback(S: AppState, tx: NewTx): string {
+/**
+ * Toast description after recording: this month's total + streak days. '' for transfers, and when the server cannot be reached.
+ * Call it after the transaction was saved: the totals come from the server and already include it.
+ */
+export async function savedFeedback(S: AppState, tx: NewTx): Promise<string> {
   if (tx.type === 'transfer') return ''
-  const m = periodOf(tx.date)
-  const all = withNew(S, tx)
-  let base = ''
-  if (tx.type === 'expense') {
-    const sum = (f: (t: NewTx) => boolean) => all.filter(t => t.type === 'expense' && !isAdjust(t) && inMonth(t.date, m) && f(t)).reduce((s, t) => s + bamt(S, t), 0)
-    const c = tx.cat ? catOf(S, tx.cat) : undefined
-    base = c ? tr('{name} bulan ini {amount}', { name: c.name, amount: fmt(sum(t => t.cat === tx.cat)) }) : tr('Pengeluaran bulan ini {amount}', { amount: fmt(sum(() => true)) })
-  } else {
-    const total = all.filter(t => t.type === 'income' && !isAdjust(t) && inMonth(t.date, m)).reduce((s, t) => s + bamt(S, t), 0)
-    base = tr('Pemasukan bulan ini {amount}', { amount: fmt(total) })
+  try {
+    const m = periodOf(tx.date)
+    const [month, recent] = await Promise.all([
+      fetchPeriodSummary(periodStart(m), periodEnd(m)),
+      fetchPeriodSummary(addDays(today(), -STREAK_WINDOW), today()),
+    ])
+    let base: string
+    if (tx.type === 'expense') {
+      const c = tx.cat ? catOf(S, tx.cat) : undefined
+      base = c
+        ? tr('{name} bulan ini {amount}', { name: c.name, amount: fmt(month.expenseByCategory[c.id] ?? 0) })
+        : tr('Pengeluaran bulan ini {amount}', { amount: fmt(month.expense) })
+    } else {
+      base = tr('Pemasukan bulan ini {amount}', { amount: fmt(month.income) })
+    }
+    const n = streakDays(recent.activeDays)
+    return n >= 2 ? tr('{base} · {n} hari beruntun mencatat', { base, n }) : base
+  } catch {
+    return ''
   }
-  const n = streakDays(S, tx)
-  return n >= 2 ? tr('{base} · {n} hari beruntun mencatat', { base, n }) : base
 }

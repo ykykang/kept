@@ -100,7 +100,7 @@ func (r *Repository) Get(ctx context.Context, owner, id string) (*domain.Loan, e
 		return nil, err
 	}
 	if len(ls) == 0 {
-		return nil, kernel.NotFound("loan not found")
+		return nil, kernel.WithCode(kernel.NotFound("loan not found"), "loan_not_found")
 	}
 	return ls[0], nil
 }
@@ -110,7 +110,7 @@ func (r *Repository) Insert(ctx context.Context, owner string, l *domain.Loan) e
 	if _, err := r.conn(ctx).Exec(`INSERT INTO loans(user_id,`+loanCols+`) VALUES(?,?,?,?,?,?,?,?,?,?)`,
 		owner, s.ID, s.Person, string(s.Dir), s.Amount, s.Date, s.Due, s.Note, s.Account, s.EntryID); err != nil {
 		if isUnique(err) {
-			return kernel.Conflict("id already exists")
+			return kernel.WithCode(kernel.Conflict("id already exists"), "id_exists")
 		}
 		return err
 	}
@@ -135,7 +135,7 @@ func (r *Repository) insertPayments(ctx context.Context, owner string, s domain.
 		if _, err := r.conn(ctx).Exec(`INSERT INTO loan_payments(user_id,id,loan_id,date,amount,acc,note,tx_id) VALUES(?,?,?,?,?,?,?,?)`,
 			owner, p.ID, s.ID, p.Date, p.Amount, p.Account, p.Note, p.EntryID); err != nil {
 			if isUnique(err) {
-				return kernel.Conflict("id already exists")
+				return kernel.WithCode(kernel.Conflict("id already exists"), "id_exists")
 			}
 			return err
 		}

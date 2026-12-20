@@ -41,3 +41,9 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, 200, v)
 }
+
+// RegisterV1 mounts the versioned API.
+func (h *Handler) RegisterV1(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/preferences/{scope}", h.get)
+	mux.HandleFunc("PUT /api/v1/preferences/{scope}", h.update)
+}

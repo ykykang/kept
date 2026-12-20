@@ -237,6 +237,29 @@ func (s *Service) Prices(ctx context.Context, owner string) ([]PriceView, error)
 	return out, err
 }
 
+// Portfolio works out the owner's positions from all events and the last prices. year ("2026") decides
+// which dividends count as this year's.
+func (s *Service) Portfolio(ctx context.Context, owner, year string) (PortfolioView, error) {
+	events, err := s.repo.ListEvents(ctx, owner)
+	if err != nil {
+		return PortfolioView{}, err
+	}
+	list, err := s.repo.ListPrices(ctx, owner)
+	if err != nil {
+		return PortfolioView{}, err
+	}
+	prices := make(map[string]domain.Price, len(list))
+	for _, p := range list {
+		prices[p.Ticker] = p
+	}
+	pf := domain.BuildPortfolio(events, prices, year)
+	out := PortfolioView{Positions: positionViews(pf.Positions), Open: positionViews(pf.Open), ByAcc: make(map[string]AccountTotalView, len(pf.ByAcc))}
+	for acc, t := range pf.ByAcc {
+		out.ByAcc[acc] = AccountTotalView{Value: t.Value, Cost: t.Cost, PL: t.PL}
+	}
+	return out, nil
+}
+
 // ManagesTx tells Ledger that a transaction was created by an event, so it
 // cannot be edited manually.
 func (s *Service) ManagesTx(ctx context.Context, owner, txID string) bool {

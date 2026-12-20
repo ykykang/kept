@@ -82,11 +82,11 @@ func (e *Event) Validate(accounts Accounts, pos Position) error {
 		return kernel.Invalid("invalid ticker")
 	}
 	if !validDate(e.Date) {
-		return kernel.Invalid("date must be in YYYY-MM-DD format")
+		return kernel.WithCode(kernel.Invalid("date must be in YYYY-MM-DD format"), "invalid_date")
 	}
 	acc, ok := accounts.Account(e.Acc)
 	if !ok {
-		return kernel.Invalid("account not found")
+		return kernel.WithCode(kernel.Invalid("account not found"), "account_not_found")
 	}
 	if acc.Type != "investment" {
 		return kernel.Invalid("account must be an investment (RDN) account")
@@ -189,7 +189,7 @@ func (p *Price) Normalize(today string) error {
 		p.Date = today
 	}
 	if !validDate(p.Date) {
-		return kernel.Invalid("date must be in YYYY-MM-DD format")
+		return kernel.WithCode(kernel.Invalid("date must be in YYYY-MM-DD format"), "invalid_date")
 	}
 	return nil
 }

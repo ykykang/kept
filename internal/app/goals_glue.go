@@ -4,14 +4,12 @@ import (
 	"context"
 	"database/sql"
 
-	currencydomain "kept/internal/currency/domain"
 	goalsapp "kept/internal/goals/app"
 	goalssqlite "kept/internal/goals/sqlite"
 	investingapp "kept/internal/investing/app"
 	ledgerapp "kept/internal/ledger/app"
 	lendingapp "kept/internal/lending/app"
 	networthapp "kept/internal/networth/app"
-	networthdomain "kept/internal/networth/domain"
 	networthsqlite "kept/internal/networth/sqlite"
 	"kept/internal/platform/dbtx"
 	"kept/internal/platform/kernel"
@@ -23,6 +21,26 @@ type goalsAccounts struct{ ledger *ledgerapp.Service }
 func (g goalsAccounts) AccountExists(ctx context.Context, owner, id string) bool {
 	_, ok := g.ledger.Account(ctx, owner, id)
 	return ok
+}
+
+func (g goalsAccounts) BalanceInBase(ctx context.Context, owner, id string) (float64, bool) {
+	return g.ledger.BalanceInBase(ctx, owner, id)
+}
+
+func (g goalsAccounts) Progress(ctx context.Context, owner string, goals []goalsapp.GoalRef) (map[string]goalsapp.GoalTotal, error) {
+	refs := make([]ledgerapp.GoalRef, len(goals))
+	for i, x := range goals {
+		refs[i] = ledgerapp.GoalRef{ID: x.ID, Acc: x.Acc, Saved: x.Saved}
+	}
+	totals, err := g.ledger.GoalProgress(ctx, owner, refs)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]goalsapp.GoalTotal, len(totals))
+	for id, t := range totals {
+		out[id] = goalsapp.GoalTotal{Progress: t.Progress, Deposits: t.Deposits}
+	}
+	return out, nil
 }
 
 // newGoalsService assembles the Goals context with its concrete adapters.
@@ -62,35 +80,4 @@ func priceMap(ps []investingapp.PriceView) map[string]float64 {
 		m[p.Ticker] = p.Price
 	}
 	return m
-}
-
-// syncSnapshots updates the net-worth snapshots from the state already loaded
-// from the other contexts and stores the result in st.Snapshots.
-func (s *server) syncSnapshots(ctx context.Context, uid string, st *State) error {
-	accounts := make([]networthdomain.Account, len(st.Accounts))
-	for i, a := range st.Accounts {
-		accounts[i] = networthdomain.Account{ID: a.ID, Type: a.Type, Currency: a.Currency, Opening: a.Opening}
-	}
-	moves := make([]networthdomain.Movement, len(st.Tx))
-	for i, t := range st.Tx {
-		moves[i] = networthdomain.Movement{Date: t.Date, Type: t.Type, Acc: t.Acc, To: t.To, Amount: t.Amount, Received: t.ReceivedAmount()}
-	}
-	prices := priceMap(st.InvPrices)
-	rates := currencydomain.Rates{Rates: st.Fx}
-	var err error
-	st.Snapshots, err = s.networth.Sync(ctx, uid, networthapp.Inputs{
-		Today:     kernel.Today(),
-		Base:      st.Currency,
-		Convert:   rates.Convert,
-		Accounts:  accounts,
-		Movements: moves,
-		Holdings: func(end string, market bool) map[string]float64 {
-			if market {
-				return investingapp.HoldingValue(st.InvEvents, prices, end, true)
-			}
-			return investingapp.HoldingValue(st.InvEvents, nil, end, false)
-		},
-		Receivable: func(end string) float64 { return receivable(st.Loans, end) },
-	})
-	return err
 }

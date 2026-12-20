@@ -11,14 +11,16 @@ import (
 	"kept/internal/platform/kernel"
 )
 
-// Goal is an entity: a named savings target. When Acc is set, progress is the
-// linked account's balance; otherwise Saved is maintained by hand.
+// Goal is an entity: a named savings target. Progress is Saved (the amount already
+// set aside when the goal was created) plus the transactions tagged with the goal, which
+// the Ledger context owns. Acc is where the money is kept: the account that tagged
+// transfers go to by default.
 type Goal struct {
 	ID       string
 	Name     string
 	Target   float64
 	Deadline string // YYYY-MM-DD or ""
-	Acc      string // linked account id or ""
+	Acc      string // account that holds the money, or ""
 	Saved    float64
 	Note     string
 }
@@ -41,7 +43,7 @@ func (g Goal) Validate(accountExists func(id string) bool) error {
 		}
 	}
 	if g.Acc != "" && !accountExists(g.Acc) {
-		return kernel.Invalid("account not found")
+		return kernel.WithCode(kernel.Invalid("account not found"), "account_not_found")
 	}
 	return nil
 }

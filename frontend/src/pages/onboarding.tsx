@@ -12,7 +12,7 @@ import { FEATURES, type FeatureKey } from '@/lib/features'
 import { Checkbox } from '@/components/ui/checkbox'
 import { currentPeriod, fmt, today } from '@/lib/format'
 import { useT } from '@/lib/i18n'
-import type { Account, AccType, AppState } from '@/lib/types'
+import type { AccountView, AccType, AppState } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 const TYPE_OPTS = [
@@ -53,7 +53,7 @@ export default function OnboardingPage({ onDone }: { onDone: () => void }) {
   const toggle = (k: FeatureKey) => setPicked(p => (p.includes(k) ? p.filter(x => x !== k) : [...p, k]))
 
   // step 3
-  const [accounts, setAccounts] = useState<Account[]>([])
+  const [accounts, setAccounts] = useState<AccountView[]>([])
   const [text, setText] = useState('')
   const [parse, setParse] = useState<QuickFn | null>(null)
   const [logged, setLogged] = useState(false)
@@ -102,7 +102,7 @@ export default function OnboardingPage({ onDone }: { onDone: () => void }) {
   }
 
   const goStep3 = async () => {
-    try { const st = await api<AppState>('GET', '/api/state'); setAccounts(st.accounts ?? []) } catch { /* ignore */ }
+    try { setAccounts(await api<AccountView[]>('GET', '/api/v1/accounts')) } catch { /* ignore */ }
     setStep(2)
   }
 

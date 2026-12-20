@@ -93,7 +93,7 @@ func (s *Service) ImportBase(ctx context.Context, owner, code string) error {
 // registered listeners; manual rates (relative to the old base) are dropped.
 func (s *Service) SetBase(ctx context.Context, owner, code string) error {
 	if !domain.Valid(code) {
-		return kernel.Invalid("unsupported currency")
+		return kernel.WithCode(kernel.Invalid("unsupported currency"), "unsupported_currency")
 	}
 	return s.uow.Do(ctx, func(ctx context.Context) error {
 		old := s.repo.BaseCurrency(ctx, owner)
@@ -123,7 +123,7 @@ func (s *Service) SetBase(ctx context.Context, owner, code string) error {
 // SetManualRate sets (or with rate 0 removes) a manual rate: base currency per 1 unit of cur.
 func (s *Service) SetManualRate(ctx context.Context, owner, cur string, rate float64) error {
 	if !domain.Valid(cur) {
-		return kernel.Invalid("unsupported currency")
+		return kernel.WithCode(kernel.Invalid("unsupported currency"), "unsupported_currency")
 	}
 	if rate < 0 || rate > 1e12 {
 		return kernel.Invalid("invalid exchange rate")

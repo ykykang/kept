@@ -41,10 +41,10 @@ If `DB_PATH` holds the old single-user schema (no `user_id`), the file is moved 
   - `DELETE /api/auth/account {password}` -> 204; deletes the user and all their data (right to erasure)
 - Every `/api/*` route except register/login/logout requires a session, otherwise `401 {"error":"unauthorized"}`.
 - CSRF: any method other than GET/HEAD under `/api/` requires the header `X-Requested-With: keuangan`, otherwise 403.
-- Body limit: 5 MB for `PUT /api/state`, 64 KB for everything else (413).
+- Body limit: 5 MB for `POST /api/v1/imports` and `POST /api/transactions/bulk`, 64 KB for everything else (413).
 - Every successful `GET /api/*` carries an `ETag` + `Cache-Control: private, no-cache`; a matching `If-None-Match` is answered with `304` and no body. Bodies >= 1 KB are gzipped when the client supports it.
 - Per-user settings, split by area: `GET /api/prefs/{scope}` -> `{data,exists}` (`exists=false` = never saved; the client uses it for a one-time migration from localStorage), `PUT /api/prefs/{scope} {data}` merges keys (a `null` value deletes). Scopes: general, features, budget, accounts, transactions, dashboard, tour, email; keys and types are validated (`internal/preferences/domain`).
-- Code map: see [architecture.md](architecture.md). Middleware (ETag/gzip, security headers, logging) lives in `internal/platform/httpx`; the CSRF/session guard in `internal/app/middleware.go`; the state read model in `internal/app/state.go`.
+- Code map: see [architecture.md](architecture.md). Middleware (ETag/gzip, security headers, logging) lives in `internal/platform/httpx`; the CSRF/session guard in `internal/app/middleware.go`; the backup format (`State`) in `internal/app/state.go`, the app-level read models in `internal/app/{bootstrap,networth,investments,dataio}.go`.
 
 ## Password reset, email verification, plan
 
@@ -72,14 +72,81 @@ Every data table has a `user_id` (FK `ON DELETE CASCADE`) and a composite primar
 
 ## Data API (unchanged)
 
-- `GET /api/state` (processes the user's due recurring transactions), `PUT /api/state` (replace all of the user's data)
 - `POST /api/{accounts|transactions|recurring|buckets|categories}`, `PUT|DELETE /api/{...}/{id}`
 - `PUT /api/income-types`, `PUT|DELETE /api/budget-base/{YYYY-MM}`
+
+## API v1 (resource-oriented)
+
+`/api/v1` runs next to the legacy API above, same session cookie and CSRF header. The app reads only through
+v1 (`GET /api/state` is gone: it returned the whole ledger on every read). Design rationale and the remaining
+plan: `docs/backend-review.md`.
+
+| Resource | Endpoints |
+|---|---|
+| Accounts | `GET /api/v1/accounts` (each with a server-computed `balance`), `POST`, `PUT|DELETE /{id}`, `POST /{id}/adjustments {balance,date?,note?}` |
+| Transactions | `GET /api/v1/transactions?from=&to=&account=&category=&type=&q=&limit=&cursor=` -> `{items,nextCursor}`; `GET /api/v1/transactions/summary?<same filters>` -> `{income,expense,count,total}`; `POST`, `PUT|DELETE /{id}`, `POST /batch` |
+| Recurring | `/api/v1/recurring-rules` (list + create/update/delete) |
+| Budget | `/api/v1/buckets`, `/api/v1/categories`, `GET|PUT /api/v1/income-types`, `GET /api/v1/budgets`, `PUT|DELETE /api/v1/budgets/{YYYY-MM}` |
+| Goals, loans | `/api/v1/goals`, `/api/v1/loans`, `POST /api/v1/loans/{id}/payments`, `DELETE /api/v1/loans/{id}/payments/{pid}` |
+| Currency | `GET|PUT /api/v1/currency` (`{base,rates,manual,updated}`), `PUT /api/v1/fx-rates/{cur}`, `POST /api/v1/fx-rates/refresh` |
+| Preferences | `GET|PUT /api/v1/preferences/{scope}` |
+| Period summary | `GET /api/v1/summary?from=&to=[&account=][&top=N]` -> `{income, budgetIncome, incomeByType, expense, spentByCategory, expenseByCategory, expenseByDay, largest (3 by default, `top` up to 20), count}` |
+| Net worth | `GET /api/v1/networth` -> `{cash, invest, recv, total, snapshots[]}` (stocks at the last price; the monthly history is brought up to date by this read) |
+| Investments | `GET /api/v1/investments` -> `{positions, open, byAcc, events (newest first), prices, legacyIncome}`; positions are worked out by the server (moving-average cost) |
+| One transaction | `GET /api/v1/transactions/{id}` |
+| Backup | `GET /api/v1/export` (a full copy), `POST /api/v1/imports` (replace everything with an export file, all or nothing, 5 MB), `DELETE /api/v1/data` (reset to a fresh account with the defaults) |
+| Bootstrap | `GET /api/v1/bootstrap` -> `{accounts (with balance), recurring, buckets, categories, incomeTypes, budgetBase, goals (with progress, deposits), loans, currency, fx, fxManual, fxUpdated, transactionCount}` |
+
+- Transactions are listed **newest first** by `(date desc, recording order desc)` with keyset paging. `limit` defaults to 50, max 200; pass the
+  returned `nextCursor` back as `cursor` (opaque; an empty `nextCursor` means the last page). `q` is a case-insensitive substring
+  match on the note, income type, category name and the source/destination account names (`%` and `_` are literal).
+  `account` matches the source or destination.
+- `summary` totals the same filters: `income`/`expense` are in the base currency (summed per account currency in SQL, then converted
+  once; balance corrections, loan movements and stock trades are not income or expense), `count` = rows matching the filter,
+  `total` = all of the user's transactions (so a client can tell "no data yet" from "no match").
+- Every `GET /api/v1/*` runs in one read-only snapshot on the reader pool. Due recurring transactions are materialised before
+  `accounts`, `transactions` and `recurring-rules` are read.
+- Client-chosen ids make creates safe to retry: a replay answers `409 {"code":"id_exists"}`.
+- Lists are always JSON arrays, never `null`.
+- `bootstrap` holds everything that does not grow with history (accounts with the server-computed `balance`/`inUse`, recurring rules, buckets,
+  categories, goals with `progress`/`deposits`, loans, currency and rates, `transactionCount`). It is what the app loads at start and after every
+  change. Due recurring transactions are materialised before it is read. On the 20k-transaction benchmark: 26 ms and 0.3 MB, against
+  107 ms and 62 MB for the removed `GET /api/state`. Anything that grows with history is asked of the server by the screen that shows it:
+  `summary`, `networth`, `investments`, `transactions` (paged), `transactions/{id}`.
+- Not in v1 yet: writing investment events and prices (`/api/invest/*`), monthly reports, `/me` and `/plan` (`/api/auth/me`, `/api/plan`).
+
+### Error shape (all of `/api`, legacy included)
+
+`{"error":"<human text>","code":"<snake_case>","params":{...}}`. Clients switch on `code`; `error` is for humans and may change.
+`params` is optional. Defaults by kind: `invalid` (400), `not_found` (404), `conflict` (409), `unauthorized` (401),
+`forbidden` (403), `rate_limited` (429 + `Retry-After`), `unavailable` (502), `internal` (500). Specific codes so far:
+`account_not_found`, `account_in_use`, `amount_not_positive`, `invalid_date`, `invalid_month`, `invalid_type`, `invalid_cursor`,
+`invalid_limit`, `unsupported_currency`, `id_exists`, `note_too_long`, `bucket_not_found`, `bucket_not_empty`, `loan_not_found`,
+`csrf_header_required`, `endpoint_not_found`, `payload_too_large`, `constraint_violation`, `bad_request`, `goal_not_found`.
+
+## Goals
+
+A goal is `{id,name,target,deadline,acc,saved,note}`. `acc` is the account that **keeps** its money (where deposits go by default); `saved`
+is the **starting amount**, set aside before the goal was funded by transactions.
+
+A goal's progress is not stored. It is `saved` plus every transaction tagged with the goal (`transactions.goal`, `''` = none):
+income and transfers add (a transfer adds what the destination received, `toAmount` for cross-currency), an expense subtracts,
+and a transfer out of the goal's own account (a withdrawal) subtracts. It never goes below zero. Because progress is derived, editing
+or deleting a transaction can never leave a goal out of step, and two goals kept in one account no longer both count its whole balance.
+
+- Tagging: `goal` on `POST/PUT /api/v1/transactions` (also bulk, import and export). An unknown id, or one owned by another user, is
+  400 `goal_not_found`. A recurring rule can carry a goal too (`goal` on `/api/v1/recurring-rules`): every transaction it generates is tagged with it, so a monthly
+  deposit counts toward the goal by itself. Deleting the goal clears the tag on its rules as well. Cross-currency recurring transfers are still unsupported.
+- Deleting a goal keeps its transactions and clears the tag, in the same transaction (Goals notifies Ledger through `GoalRemovalListener`).
+- Ports: Ledger asks Goals whether a goal exists (`ledger/app.Goals`); Goals asks Ledger for an account's balance in the base currency.
+- One-time migration (`goals.Service.AdoptBalances`, run at startup, tracked by `goals.migrated`): a goal that used to follow a linked account's whole balance
+  gets that balance (converted to the base currency, never negative) as its `saved`, so its progress does not jump. Goals created or edited since are
+  already marked done. The `idx_tx_goal` partial index keeps clearing a deleted goal's tags cheap.
 
 ## Debts & receivables
 
 A module separate from accounts (tables `loans`, `loan_payments`). `GET /api/state` includes `loans` (ordered by `date` desc):
-`{id,person,dir(lent|borrowed),amount,date,due,note,acc,paid,payments:[{id,date,amount,acc,note}]}`; `paid` is computed by the server and the internal `tx_id` is not exposed. `PUT /api/state` (import) also carries `loans` (payments nested; the related transactions come with the `tx` list and are not created twice).
+`{id,person,dir(lent|borrowed),amount,date,due,note,acc,paid,payments:[{id,date,amount,acc,note}]}`; `paid` is computed by the server and the internal `tx_id` is not exposed. `POST /api/v1/imports` also carries `loans` (payments nested; the related transactions come with the `tx` list and are not created twice).
 
 - `POST /api/loans {id?,person,dir,amount,date?,due?,note?,acc?}` -> 201 loan. When `acc` is set, a transaction with `itype='Pinjaman'` is created (lent = expense from acc, borrowed = income to acc) in the same DB transaction.
 - `PUT /api/loans/{id}` (`dir` cannot change; `amount` cannot be < `paid`; the related tx is updated/created/deleted following `acc`)
@@ -87,7 +154,7 @@ A module separate from accounts (tables `loans`, `loan_payments`). `GET /api/sta
 - `POST /api/loans/{id}/payments {id?,date?,amount,acc?,note?}` -> 201 full loan; `amount` must be <= the remaining amount, otherwise 400 "payment exceeds remaining balance"; when `acc` is set it creates a tx (lent = income, borrowed = expense)
 - `DELETE /api/loans/{id}/payments/{pid}` -> 204 (the related tx is deleted)
 
-A loan owned by another user -> 404. The `Pinjaman` itype is system-only: POST/PUT `/api/transactions`, bulk, and recurring reject it (400); a state import may carry it. The `Pinjaman` and `Penyesuaian` income types cannot be added through `PUT /api/income-types`. Net-worth snapshot: `recv` = remaining receivables - remaining debts from `loans`, `book` = cash + invest + recv.
+A loan owned by another user -> 404. The `Pinjaman` itype is system-only: POST/PUT `/api/transactions`, bulk, and recurring reject it (400); a backup import may carry it. The `Pinjaman` and `Penyesuaian` income types cannot be added through `PUT /api/income-types`. Net-worth snapshot: `recv` = remaining receivables - remaining debts from `loans`, `book` = cash + invest + recv.
 
 Accounts of type `receivable` can no longer be created (400 "use the Loans menu"). Existing `receivable` accounts are migrated once at startup (and automatically on a `PUT /api/state` import) into 1 `lent` loan per account: a transfer into the receivable account becomes a `Pinjaman` expense from the source account, a transfer out becomes a `Pinjaman` income to the destination account (real account balances do not change) and becomes a payment; the opening balance is added to `amount`; the account, the recurring transactions that point at it, and `goal.acc` references are cleaned up.
 
@@ -105,6 +172,7 @@ The frontend is prebuilt (Vite), so there are no inline scripts or CDNs. `style-
 
 - Put it behind an HTTPS reverse proxy (Caddy/nginx) and set `COOKIE_SECURE=1` (and `TRUST_PROXY=1` if the proxy fills in `X-Forwarded-For`). Never expose the Go port directly to the internet.
 - The proxy should also add HSTS.
+- Database connections: one **writer** (1 connection) and a **reader pool** (2-8 read-only connections, WAL). Heavy reads never queue behind writes; see `docs/backend-review.md`.
 - Back up the SQLite file regularly (`DB_PATH`, including `-wal`), e.g. with `sqlite3 .backup`.
 - Tests: `go vet ./... && go test ./...`.
 

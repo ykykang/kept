@@ -114,7 +114,7 @@ func (r Rates) Convert(amount float64, from, to string) float64 {
 // 1 unit of cur; 0 means "remove the manual rate".
 func ValidateManualRate(base, cur string, rate float64) error {
 	if !Valid(cur) {
-		return kernel.Invalid("unsupported currency")
+		return kernel.WithCode(kernel.Invalid("unsupported currency"), "unsupported_currency")
 	}
 	if rate < 0 || rate > 1e12 {
 		return kernel.Invalid("invalid exchange rate")
@@ -138,7 +138,7 @@ type BaseChange struct {
 // NewBaseChange builds the event for switching from old to new at the given rates.
 func NewBaseChange(owner, old, new string, r Rates) (BaseChange, error) {
 	if !Valid(new) {
-		return BaseChange{}, kernel.Invalid("unsupported currency")
+		return BaseChange{}, kernel.WithCode(kernel.Invalid("unsupported currency"), "unsupported_currency")
 	}
 	return BaseChange{Owner: owner, Old: old, New: new, Factor: r.Rates[new] / r.Rates[old], Decimals: Decimals(new)}, nil
 }

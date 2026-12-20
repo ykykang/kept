@@ -105,13 +105,13 @@ func (d *Draft) clean(today string, strict bool, exists AccountExists) error {
 		return kernel.Invalid("dir must be lent or borrowed")
 	}
 	if !(d.Amount > 0) {
-		return kernel.Invalid("amount must be > 0")
+		return kernel.WithCode(kernel.Invalid("amount must be > 0"), "amount_not_positive")
 	}
 	if d.Date == "" {
 		d.Date = today
 	}
 	if !validDate(d.Date) {
-		return kernel.Invalid("date must be in YYYY-MM-DD format")
+		return kernel.WithCode(kernel.Invalid("date must be in YYYY-MM-DD format"), "invalid_date")
 	}
 	if d.Due != "" {
 		if !validDate(d.Due) {
@@ -122,11 +122,11 @@ func (d *Draft) clean(today string, strict bool, exists AccountExists) error {
 		}
 	}
 	if utf8.RuneCountInString(d.Note) > 500 {
-		return kernel.Invalid("note must be at most 500 characters")
+		return kernel.WithCode(kernel.Invalid("note must be at most 500 characters"), "note_too_long")
 	}
 	if d.Account != "" && !exists(d.Account) {
 		if strict {
-			return kernel.Invalid("account not found")
+			return kernel.WithCode(kernel.Invalid("account not found"), "account_not_found")
 		}
 		d.Account = ""
 	}
@@ -160,7 +160,7 @@ func ImportLoan(d Draft, pays []PaymentDraft, today string, exists AccountExists
 	}
 	for _, p := range pays {
 		if !(p.Amount > 0) {
-			return nil, kernel.Invalid("payment amount must be > 0")
+			return nil, kernel.WithCode(kernel.Invalid("payment amount must be > 0"), "amount_not_positive")
 		}
 		if p.Date == "" {
 			p.Date = today
@@ -200,7 +200,7 @@ func (l *Loan) Amend(d Draft, today string, exists AccountExists) error {
 // RecordPayment adds a payment. A payment may not exceed the remaining amount.
 func (l *Loan) RecordPayment(d PaymentDraft, today string, exists AccountExists) (Payment, error) {
 	if !(d.Amount > 0) {
-		return Payment{}, kernel.Invalid("amount must be > 0")
+		return Payment{}, kernel.WithCode(kernel.Invalid("amount must be > 0"), "amount_not_positive")
 	}
 	if d.Amount > l.Remaining()+Epsilon {
 		return Payment{}, kernel.Invalid("payment exceeds remaining balance (%s)", rupiah(l.Remaining()))
@@ -209,13 +209,13 @@ func (l *Loan) RecordPayment(d PaymentDraft, today string, exists AccountExists)
 		d.Date = today
 	}
 	if !validDate(d.Date) {
-		return Payment{}, kernel.Invalid("date must be in YYYY-MM-DD format")
+		return Payment{}, kernel.WithCode(kernel.Invalid("date must be in YYYY-MM-DD format"), "invalid_date")
 	}
 	if utf8.RuneCountInString(d.Note) > 500 {
-		return Payment{}, kernel.Invalid("note must be at most 500 characters")
+		return Payment{}, kernel.WithCode(kernel.Invalid("note must be at most 500 characters"), "note_too_long")
 	}
 	if d.Account != "" && !exists(d.Account) {
-		return Payment{}, kernel.Invalid("account not found")
+		return Payment{}, kernel.WithCode(kernel.Invalid("account not found"), "account_not_found")
 	}
 	p := Payment{ID: d.ID, Date: d.Date, Amount: d.Amount, Account: d.Account, Note: d.Note, EntryID: d.EntryID}
 	l.payments = append(l.payments, p)

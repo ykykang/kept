@@ -32,6 +32,7 @@ func (f fakeRefs) Convert(a float64, from, to string) (float64, error) {
 	return a, nil
 }
 func (f fakeRefs) ManagedByInvestments(id string) bool { return f.managed[id] }
+func (f fakeRefs) GoalExists(id string) bool           { return id == "g1" }
 
 func refs() fakeRefs {
 	return fakeRefs{

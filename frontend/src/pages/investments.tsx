@@ -9,16 +9,16 @@ import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { api } from '@/lib/api'
 import { useApp } from '@/lib/app-context'
-import { LOT, balances, isAdjust, portfolio, type Position } from '@/lib/calc'
+import { LOT, balances } from '@/lib/calc'
 import { dateLabel, fmt as fmtCur, num, today } from '@/lib/format'
 
 /** IDX stocks are always in rupiah. */
 const fmt = (n: number) => fmtCur(n, 'IDR')
 import { tr, useT } from '@/lib/i18n'
-import type { InvEvent } from '@/lib/types'
+import { emptyInvestments, useInvestments } from '@/lib/ledger'
+import type { InvEvent, Position } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
-const LEGACY_INCOME = ['dividen', 'capital gain', 'trading']
 const lots = (qty: number) => num(qty / LOT)
 
 /** Last price per stock: click to update. */
@@ -63,13 +63,10 @@ export default function InvestmentsPage() {
   const [refreshing, setRefreshing] = useState(false)
   const accs = S.accounts.filter(a => a.type === 'investment')
   const cash = balances(S)
-  const pf = portfolio(S)
-  const year = new Date().getFullYear() + '-'
-
-  // dividends & old returns recorded manually as income (not through the portfolio)
-  const linked = new Set(S.invEvents.map(e => e.txId))
-  const legacy = S.tx.filter(x => x.type === 'income' && !isAdjust(x) && !linked.has(x.id) && x.date.startsWith(year) && accs.some(a => a.id === x.acc)
-    && LEGACY_INCOME.includes((x.itype || '').trim().toLowerCase())).reduce((s, x) => s + x.amount, 0)
+  // positions, profit/loss, dividends and the event list are worked out by the server
+  const { data, ready } = useInvestments(S)
+  const pf = data ?? emptyInvestments
+  const legacy = pf.legacyIncome // returns recorded by hand as plain income in a securities account, this year
 
   const cashTotal = accs.reduce((s, a) => s + cash[a.id], 0)
   const stockTotal = accs.reduce((s, a) => s + (pf.byAcc[a.id]?.value ?? 0), 0)
@@ -114,7 +111,7 @@ export default function InvestmentsPage() {
   }
 
   const accName = (id: string) => S.accounts.find(a => a.id === id)?.name ?? id
-  const events = [...S.invEvents].reverse()
+  const events = pf.events // newest first
   const shown = all ? events : events.slice(0, 8)
   const del = async (e: InvEvent) => {
     if (!confirm(tr('Hapus catatan {kind} {ticker}? Kas RDN dikembalikan.', { kind: e.kind === 'buy' ? tr('beli') : e.kind === 'sell' ? tr('jual') : tr('dividen'), ticker: e.ticker }))) return
@@ -129,7 +126,7 @@ export default function InvestmentsPage() {
   ]
 
   return (
-    <div className="flex flex-col gap-6">
+    <div aria-busy={!ready} className={cn('flex flex-col gap-6 transition-opacity duration-200', !ready && 'opacity-60')}>
       {header}
 
       <section data-tour="invest-hero" className="relative flex flex-col gap-6 overflow-hidden rounded-3xl bg-[oklch(0.3_0.06_165)] p-6 text-white">

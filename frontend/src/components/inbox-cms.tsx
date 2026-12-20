@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { AlertCircleIcon, ArrowDownIcon, ArrowUpIcon, CheckIcon, FlaskConicalIcon, LayoutTemplateIcon, ListFilterIcon, PencilIcon, PlusIcon, RotateCcwIcon, Trash2Icon, XIcon } from 'lucide-react'
 import { FieldLabel, sheetContentClass } from '@/components/form-bits'
+import { accountSelectGroups } from '@/lib/calc'
 import { KvSelect } from '@/components/kv-select'
 import { Segmented } from '@/components/segmented'
 import { Button } from '@/components/ui/button'
@@ -101,7 +102,7 @@ function TemplateDialog({ init, onClose }: { init: InboxTemplate; onClose: () =>
               <KvSelect value={f.category} onChange={v => set('category', v)} placeholder="Tanpa kategori" options={[{ value: '', label: 'Tanpa kategori' }, ...S.categories.map(c => ({ value: c.name, label: c.name }))]} /></div>
           </div>
           <div className="grid gap-1.5"><FieldLabel hint={t('dipakai bila email tidak menyebut rekening')}>{t('Akun bawaan')}</FieldLabel>
-            <KvSelect value={f.account} onChange={v => set('account', v)} placeholder="Tebak dari email" options={[{ value: '', label: 'Tebak dari email' }, ...S.accounts.map(a => ({ value: a.name, label: a.name }))]} /></div>
+            <KvSelect value={f.account} onChange={v => set('account', v)} placeholder="Tebak dari email" options={[{ value: '', label: 'Tebak dari email' }]} groups={accountSelectGroups(S.accounts, a => a.name)} /></div>
           <div className="grid gap-3 border-t pt-4">
             {pat('amountRe', 'Pola jumlah', 'Total\\s*Rp\\s?([\\d.,]+)', t('wajib'))}
             {pat('merchantRe', 'Pola merchant', 'ke\\s+(.+)', t('opsional'))}
@@ -237,7 +238,7 @@ function RuleDialog({ init, onClose }: { init: InboxRule; onClose: () => void })
               <KvSelect value={f.type} onChange={v => set('type', v as InboxRule['type'])} options={[{ value: '', label: 'Ikuti template' }, { value: 'expense', label: 'Pengeluaran' }, { value: 'income', label: 'Pemasukan' }, { value: 'transfer', label: 'Transfer' }]} /></div>
             {f.type === 'transfer' ? (
               <div className="grid gap-1.5"><FieldLabel hint={t('mis. Tunai untuk tarik tunai')}>{t('Ke akun')}</FieldLabel>
-                <KvSelect value={f.toAccount} onChange={v => set('toAccount', v)} placeholder="Pilih akun" options={S.accounts.map(a => ({ value: a.name, label: a.name }))} /></div>
+                <KvSelect value={f.toAccount} onChange={v => set('toAccount', v)} placeholder="Pilih akun" groups={accountSelectGroups(S.accounts, a => a.name)} /></div>
             ) : (
               <div className="grid gap-1.5"><FieldLabel>{t('Kategori')}</FieldLabel>
                 <KvSelect value={f.category} onChange={v => set('category', v)} placeholder="Ikuti template" options={[{ value: '', label: 'Ikuti template' }, ...S.categories.map(c => ({ value: c.name, label: c.name }))]} /></div>

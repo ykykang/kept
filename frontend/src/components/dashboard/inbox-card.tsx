@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import { AlertTriangleIcon, CheckIcon, ChevronRightIcon, InboxIcon, InfoIcon, MailIcon, XIcon } from 'lucide-react'
 import { Amount } from '@/components/amount'
 import { FieldLabel, MoneyInput, sheetContentClass } from '@/components/form-bits'
+import { accountSelectGroups } from '@/lib/calc'
 import { KvSelect } from '@/components/kv-select'
 import { Segmented } from '@/components/segmented'
 import { Button } from '@/components/ui/button'
@@ -150,10 +151,10 @@ function Detail({ item, onClose, onApprove, onReject }: { item: InboxItem; onClo
             <div className="grid gap-1.5"><FieldLabel>{t('Catatan')}</FieldLabel><Input value={note} onChange={e => setNote(e.target.value)} placeholder={t('Merchant atau keterangan')} /></div>
             <div className="grid grid-cols-2 gap-3">
               <div className="grid gap-1.5"><FieldLabel>{t('Tanggal')}</FieldLabel><Input type="date" value={date} onChange={e => setDate(e.target.value)} /></div>
-              <div className="grid gap-1.5"><FieldLabel>{type === 'transfer' ? t('Dari') : t('Akun')}</FieldLabel><KvSelect value={acc} onChange={setAcc} options={S.accounts.map(a => ({ value: a.id, label: a.name }))} /></div>
+              <div className="grid gap-1.5"><FieldLabel>{type === 'transfer' ? t('Dari') : t('Akun')}</FieldLabel><KvSelect value={acc} onChange={setAcc} groups={accountSelectGroups(S.accounts)} /></div>
             </div>
             {type === 'transfer' && (
-              <div className="grid gap-1.5"><FieldLabel>{t('Ke akun')}</FieldLabel><KvSelect value={to} onChange={setTo} options={S.accounts.filter(a => a.id !== acc).map(a => ({ value: a.id, label: a.name }))} /></div>
+              <div className="grid gap-1.5"><FieldLabel>{t('Ke akun')}</FieldLabel><KvSelect value={to} onChange={setTo} groups={accountSelectGroups(S.accounts.filter(a => a.id !== acc))} /></div>
             )}
             {type === 'expense' && (
               <div className="grid gap-1.5"><FieldLabel>{t('Kategori')}</FieldLabel><KvSelect value={cat} onChange={setCat} placeholder="Pilih kategori" options={S.categories.map(c => ({ value: c.id, label: c.name }))} /></div>

@@ -16,6 +16,7 @@ type Recurring struct {
 	Cat    string
 	Itype  string
 	Note   string
+	Goal   string // savings goal every generated transaction counts toward ("" = none)
 	Freq   string // daily | weekly | monthly | yearly
 	Next   string // next due date
 	Day    int    // date anchor for monthly/yearly (0 = follow Next)
@@ -41,6 +42,9 @@ func (r *Recurring) Validate(ref References) error {
 	if err := validateMovement(ref, r.Type, r.Amount, &r.Acc, &r.To, &r.Cat); err != nil {
 		return err
 	}
+	if r.Goal != "" && !ref.GoalExists(r.Goal) {
+		return kernel.WithCode(kernel.Invalid("goal not found"), "goal_not_found")
+	}
 	if r.Type == "transfer" && ref.AccountCurrency(r.Acc) != ref.AccountCurrency(r.To) {
 		return kernel.Invalid("recurring transfers between different currencies are not supported yet")
 	}
@@ -61,7 +65,7 @@ func (r *Recurring) Materialize(today string, newID func() string) ([]Transactio
 	var out []Transaction
 	for i := 0; i < maxCatchUp && r.Next <= today; i++ {
 		out = append(out, Transaction{ID: newID(), Type: r.Type, Date: r.Next, Amount: r.Amount,
-			Acc: r.Acc, To: r.To, Cat: r.Cat, Itype: r.Itype, Note: r.Note, Rid: r.ID})
+			Acc: r.Acc, To: r.To, Cat: r.Cat, Itype: r.Itype, Note: r.Note, Goal: r.Goal, Rid: r.ID})
 		n, err := Advance(r.Freq, r.Next, r.Day)
 		if err != nil {
 			return nil, err

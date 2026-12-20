@@ -8,12 +8,13 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input'
 import { api } from '@/lib/api'
 import { useApp } from '@/lib/app-context'
-import { LOT, balances, portfolio } from '@/lib/calc'
+import { LOT, balances } from '@/lib/calc'
 import { fmt as fmtCur, num, today } from '@/lib/format'
 
 /** IDX stocks are always in rupiah. */
 const fmt = (n: number) => fmtCur(n, 'IDR')
 import { tr, useT } from '@/lib/i18n'
+import { useInvestments } from '@/lib/ledger'
 import type { InvEvent } from '@/lib/types'
 
 type Kind = InvEvent['kind']
@@ -25,7 +26,7 @@ export function TradeDialog({ acc: accInit, ticker: tickerInit, kind: kindInit =
   const { t } = useT()
   const { S, mutate } = useApp()
   const rdns = S.accounts.filter(a => a.type === 'investment')
-  const pf = portfolio(S)
+  const positions = useInvestments(S).data?.positions ?? []
   const [kind, setKind] = useState<Kind>(kindInit)
   const [acc, setAcc] = useState(accInit ?? rdns[0]?.id ?? '')
   const [ticker, setTicker] = useState(tickerInit ?? '')
@@ -41,8 +42,8 @@ export function TradeDialog({ acc: accInit, ticker: tickerInit, kind: kindInit =
   const [quoting, setQuoting] = useState(false)
 
   const code = ticker.trim().toUpperCase()
-  const held = pf.positions.find(p => p.acc === acc && p.ticker === code)?.qty ?? 0
-  const known = [...new Set(pf.positions.filter(p => kind === 'buy' || (p.acc === acc && (kind === 'dividend' || p.qty > 0))).map(p => p.ticker))]
+  const held = positions.find(p => p.acc === acc && p.ticker === code)?.qty ?? 0
+  const known = [...new Set(positions.filter(p => kind === 'buy' || (p.acc === acc && (kind === 'dividend' || p.qty > 0))).map(p => p.ticker))]
   const lembar = (+qty || 0) * (unit === 'lot' ? LOT : 1)
   const gross = lembar * (+price || 0)
   const total = kind === 'buy' ? gross + (+fee || 0) : gross - (+fee || 0)

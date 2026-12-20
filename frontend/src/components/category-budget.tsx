@@ -10,6 +10,7 @@ import { useApp } from '@/lib/app-context'
 import { budgetCalc, categoryBudget } from '@/lib/calc'
 import { fmt } from '@/lib/format'
 import { useT } from '@/lib/i18n'
+import { useMonthSummary } from '@/lib/ledger'
 import type { Category } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -82,8 +83,9 @@ export function CategoryBudget() {
   const { S, month } = useApp()
   const { t } = useT()
   const [editing, setEditing] = useState('')
-  const b = categoryBudget(S, month)
-  const { base } = budgetCalc(S, month)
+  const { summary } = useMonthSummary(month, S)
+  const b = categoryBudget(S, summary)
+  const { base } = budgetCalc(S, month, summary)
   if (S.categories.length === 0) {
     return <EmptyBox icon={PiggyBankIcon} title={t('Belum ada kategori')} description={t('Tambah kategori di Pengaturan, lalu beri batas di sini.')} />
   }

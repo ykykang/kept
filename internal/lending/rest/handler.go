@@ -75,3 +75,20 @@ func (h *Handler) deletePayment(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(204)
 }
+
+// RegisterV1 mounts the versioned API.
+func (h *Handler) RegisterV1(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/loans", func(w http.ResponseWriter, r *http.Request) {
+		out, err := h.svc.List(r.Context(), httpx.UID(r))
+		if err != nil {
+			httpx.WriteErr(w, err)
+			return
+		}
+		httpx.WriteJSON(w, 200, out)
+	})
+	mux.HandleFunc("POST /api/v1/loans", h.create)
+	mux.HandleFunc("PUT /api/v1/loans/{id}", h.update)
+	mux.HandleFunc("DELETE /api/v1/loans/{id}", h.delete)
+	mux.HandleFunc("POST /api/v1/loans/{id}/payments", h.addPayment)
+	mux.HandleFunc("DELETE /api/v1/loans/{id}/payments/{pid}", h.deletePayment)
+}

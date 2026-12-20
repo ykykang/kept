@@ -1,7 +1,8 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { FileSpreadsheetIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { FieldLabel, sheetContentClass } from '@/components/form-bits'
+import { accountSelectGroups } from '@/lib/calc'
 import { KvSelect } from '@/components/kv-select'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -9,6 +10,7 @@ import { Switch } from '@/components/ui/switch'
 import { api } from '@/lib/api'
 import { useApp } from '@/lib/app-context'
 import { dateLabel, fmt } from '@/lib/format'
+import { fetchAllTx, txQuery } from '@/lib/ledger'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n'
 import type { TxType } from '@/lib/types'
@@ -150,9 +152,8 @@ function ImportBody({ onClose }: { onClose: () => void }) {
     })
   }
 
-  const result = useMemo(() => {
+  const parsedRows = useMemo(() => {
     const catByName = new Map(S.categories.map(c => [c.name.trim().toLowerCase(), c.id]))
-    const existing = new Set(S.tx.map(t => `${t.date}|${t.amount}|${t.note.trim().toLowerCase()}`))
     const ok: Built[] = []
     const skipped: Record<string, number> = {}
     const skip = (r: string) => { skipped[r] = (skipped[r] || 0) + 1 }
@@ -171,10 +172,29 @@ function ImportBody({ onClose }: { onClose: () => void }) {
       const note = map.note >= 0 ? (r[map.note] ?? '').trim() : ''
       const cat = type !== 'income' && map.cat >= 0 ? catByName.get((r[map.cat] ?? '').trim().toLowerCase()) ?? '' : ''
       const amount = Math.abs(n)
-      ok.push({ type, date, amount, cat, note, dup: existing.has(`${date}|${amount}|${note.toLowerCase()}`) })
+      ok.push({ type, date, amount, cat, note, dup: false })
     }
     return { ok, skipped }
   }, [data, map, dateFmt, numFmt, S])
+
+  // Duplicates are looked for among what the user already has on the same dates, so only that stretch is fetched
+  const dates = parsedRows.ok.map(x => x.date).sort()
+  const from = dates[0] ?? '', to = dates[dates.length - 1] ?? ''
+  const rangeKey = from && `${from}..${to}`
+  const [known, setKnown] = useState<{ key: string; keys: Set<string> }>({ key: '', keys: new Set() })
+  useEffect(() => {
+    if (!rangeKey) return
+    let live = true
+    fetchAllTx(txQuery({ from, to }))
+      .then(items => { if (live) setKnown({ key: rangeKey, keys: new Set(items.map(t => `${t.date}|${t.amount}|${t.note.trim().toLowerCase()}`)) }) })
+      .catch(() => { if (live) setKnown({ key: rangeKey, keys: new Set() }) })
+    return () => { live = false }
+  }, [rangeKey, from, to])
+  const checking = !!rangeKey && known.key !== rangeKey
+  const result = useMemo(() => ({
+    skipped: parsedRows.skipped,
+    ok: parsedRows.ok.map(x => ({ ...x, dup: known.key === rangeKey && known.keys.has(`${x.date}|${x.amount}|${x.note.toLowerCase()}`) })),
+  }), [parsedRows, known, rangeKey])
 
   const dups = result.ok.filter(x => x.dup).length
   const toSend = skipDup ? result.ok.filter(x => !x.dup) : result.ok
@@ -227,7 +247,7 @@ function ImportBody({ onClose }: { onClose: () => void }) {
           </div>
           <div className="grid gap-2">
             <FieldLabel>{t('Akun tujuan')}</FieldLabel>
-            <KvSelect value={acc} onChange={setAcc} options={S.accounts.map(a => ({ value: a.id, label: a.name }))} />
+            <KvSelect value={acc} onChange={setAcc} groups={accountSelectGroups(S.accounts)} />
           </div>
           <button type="button" onClick={downloadTemplate} className="w-fit text-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">{t('Unduh template CSV')}</button>
         </div>
@@ -296,7 +316,7 @@ function ImportBody({ onClose }: { onClose: () => void }) {
         {step > 1 ? <Button variant="outline" onClick={() => { setErr(''); setStep(step - 1) }} disabled={busy}>{t('Kembali')}</Button> : <span />}
         {step < 3
           ? <Button onClick={next}>{t('Lanjut')}</Button>
-          : <Button onClick={submit} disabled={busy || !toSend.length}>{busy ? t('Mengimpor...') : t('Impor {n} transaksi', { n: toSend.length })}</Button>}
+          : <Button onClick={submit} disabled={busy || checking || !toSend.length}>{busy ? t('Mengimpor...') : t('Impor {n} transaksi', { n: toSend.length })}</Button>}
       </div>
     </>
   )

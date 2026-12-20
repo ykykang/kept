@@ -61,7 +61,7 @@ type update struct {
 
 func (h *Handler) webhook(w http.ResponseWriter, r *http.Request) {
 	if !h.svc.SecretOK(r.PathValue("secret")) {
-		httpx.WriteJSON(w, 404, map[string]string{"error": "endpoint not found"})
+		httpx.WriteCode(w, 404, "endpoint_not_found", "endpoint not found")
 		return
 	}
 	var up update

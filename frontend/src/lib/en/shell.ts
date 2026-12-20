@@ -138,7 +138,7 @@ export const shell: Record<string, string> = {
   'Daftar transaksi': 'Transaction list',
   'Cari dan saring lewat kolom di atas daftar. Klik baris untuk mengubah, atau pakai menu titik tiga untuk mengulang dan menghapus.': 'Search and filter with the fields above the list. Click a row to edit, or use the three-dot menu to repeat or delete.',
   'Setiap rekening, e-wallet, dan dompet tunaimu tampil sebagai kartu. Saldo dihitung dari saldo awal ditambah semua transaksi.': 'Each bank account, e-wallet, and cash wallet shows up as a card. The balance is the opening balance plus every transaction.',
-  'Tambah akun baru. Desain kartunya bisa dipilih langsung saat membuat.': 'Add a new account. You can pick the card design right when creating it.',
+  'Tambah akun baru, lalu lihat saldo semua akun dan totalnya di satu halaman.': 'Add a new account, then see every balance and the total on one page.',
   'Kartu akun': 'Account cards',
   'Klik kartu untuk mengedit. Arahkan kursor untuk melihat ikon palet (ganti desain), dan pakai menu titik tiga untuk Sesuaikan saldo kalau angkanya tidak cocok.': 'Click a card to edit it. Hover to reveal the palette icon (change design), and use the three-dot menu for Adjust balance if the figure is off.',
   'Catat uang yang kamu pinjamkan (piutang) dan yang kamu pinjam (hutang), lengkap dengan jatuh tempo.': 'Track money you lent (receivables) and money you borrowed (debts), with due dates.',

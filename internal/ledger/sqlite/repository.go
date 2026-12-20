@@ -5,6 +5,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"math"
 	"strings"
 
@@ -28,7 +29,7 @@ func affected(r sql.Result, err error) (bool, error) {
 
 func conflictOr(err error) error {
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
-		return kernel.Conflict("id already exists")
+		return kernel.WithCode(kernel.Conflict("id already exists"), "id_exists")
 	}
 	return err
 }
@@ -126,6 +127,55 @@ func (r *Accounts) Balance(ctx context.Context, owner, id string) (float64, erro
 	return b, err
 }
 
+// UsedIDs finds every referenced account with index-only scans (idx_tx_acc, idx_tx_to).
+func (r *Accounts) UsedIDs(ctx context.Context, owner string) (map[string]bool, error) {
+	rows, err := r.q(ctx).Query(`SELECT acc FROM transactions WHERE user_id=?1
+	 UNION SELECT to_acc FROM transactions WHERE user_id=?1 AND to_acc IS NOT NULL
+	 UNION SELECT acc FROM recurring WHERE user_id=?1
+	 UNION SELECT to_acc FROM recurring WHERE user_id=?1 AND to_acc IS NOT NULL`, owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
+// Balances matches Balance (opening + income - expense - transfers out + transfers in)
+// for every account in a single pass over the transactions.
+func (r *Accounts) Balances(ctx context.Context, owner string) (map[string]float64, error) {
+	rows, err := r.q(ctx).Query(`SELECT a.id, a.opening + COALESCE(d.delta,0) FROM accounts a
+	 LEFT JOIN (SELECT id, SUM(delta) AS delta FROM (
+	   SELECT acc AS id, CASE type WHEN 'income' THEN amount ELSE -amount END AS delta
+	     FROM transactions WHERE user_id=?1 AND type IN ('income','expense','transfer')
+	   UNION ALL
+	   SELECT to_acc, CASE WHEN to_amt>0 THEN to_amt ELSE amount END
+	     FROM transactions WHERE user_id=?1 AND type='transfer' AND to_acc IS NOT NULL
+	 ) GROUP BY id) d ON d.id=a.id
+	 WHERE a.user_id=?1`, owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]float64{}
+	for rows.Next() {
+		var id string
+		var b float64
+		if err := rows.Scan(&id, &b); err != nil {
+			return nil, err
+		}
+		out[id] = b
+	}
+	return out, rows.Err()
+}
+
 // ---- transactions ----
 
 type Transactions struct{ base }
@@ -135,15 +185,21 @@ func NewTransactions(db *sql.DB) *Transactions { return &Transactions{base{db}} 
 var _ domain.TransactionRepository = (*Transactions)(nil)
 
 func (r *Transactions) Insert(ctx context.Context, owner string, t domain.Transaction) error {
-	_, err := r.q(ctx).Exec(`INSERT INTO transactions(user_id,id,type,date,amount,acc,to_acc,cat,itype,note,rid,to_amt,orig_amt,orig_cur) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		owner, t.ID, t.Type, t.Date, t.Amount, t.Acc, nullStr(t.To), nullStr(t.Cat), t.Itype, t.Note, t.Rid, t.ToAmount, t.OrigAmount, t.OrigCur)
+	_, err := r.q(ctx).Exec(`INSERT INTO transactions(user_id,id,type,date,amount,acc,to_acc,cat,itype,note,rid,goal,to_amt,orig_amt,orig_cur) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		owner, t.ID, t.Type, t.Date, t.Amount, t.Acc, nullStr(t.To), nullStr(t.Cat), t.Itype, t.Note, t.Rid, t.Goal, t.ToAmount, t.OrigAmount, t.OrigCur)
 	return conflictOr(err)
 }
 
 func (r *Transactions) Update(ctx context.Context, owner string, t domain.Transaction) (bool, error) {
-	res, err := r.q(ctx).Exec(`UPDATE transactions SET type=?,date=?,amount=?,acc=?,to_acc=?,cat=?,itype=?,note=?,rid=?,to_amt=?,orig_amt=?,orig_cur=? WHERE user_id=? AND id=?`,
-		t.Type, t.Date, t.Amount, t.Acc, nullStr(t.To), nullStr(t.Cat), t.Itype, t.Note, t.Rid, t.ToAmount, t.OrigAmount, t.OrigCur, owner, t.ID)
+	res, err := r.q(ctx).Exec(`UPDATE transactions SET type=?,date=?,amount=?,acc=?,to_acc=?,cat=?,itype=?,note=?,rid=?,goal=?,to_amt=?,orig_amt=?,orig_cur=? WHERE user_id=? AND id=?`,
+		t.Type, t.Date, t.Amount, t.Acc, nullStr(t.To), nullStr(t.Cat), t.Itype, t.Note, t.Rid, t.Goal, t.ToAmount, t.OrigAmount, t.OrigCur, owner, t.ID)
 	return affected(res, err)
+}
+
+// ClearGoal removes the goal tag from every transaction that carries it.
+func (r *Transactions) ClearGoal(ctx context.Context, owner, goal string) error {
+	_, err := r.q(ctx).Exec(`UPDATE transactions SET goal='' WHERE user_id=? AND goal=?`, owner, goal)
+	return err
 }
 
 func (r *Transactions) Delete(ctx context.Context, owner, id string) (bool, error) {
@@ -152,7 +208,7 @@ func (r *Transactions) Delete(ctx context.Context, owner, id string) (bool, erro
 }
 
 func (r *Transactions) List(ctx context.Context, owner string) ([]domain.Transaction, error) {
-	rows, err := r.q(ctx).Query(`SELECT id,type,date,amount,acc,COALESCE(to_acc,''),COALESCE(cat,''),itype,note,rid,to_amt,orig_amt,orig_cur FROM transactions WHERE user_id=? ORDER BY date, rowid`, owner)
+	rows, err := r.q(ctx).Query(`SELECT id,type,date,amount,acc,COALESCE(to_acc,''),COALESCE(cat,''),itype,note,rid,goal,to_amt,orig_amt,orig_cur FROM transactions WHERE user_id=? ORDER BY date, rowid`, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -160,12 +216,206 @@ func (r *Transactions) List(ctx context.Context, owner string) ([]domain.Transac
 	out := []domain.Transaction{}
 	for rows.Next() {
 		var t domain.Transaction
-		if err := rows.Scan(&t.ID, &t.Type, &t.Date, &t.Amount, &t.Acc, &t.To, &t.Cat, &t.Itype, &t.Note, &t.Rid, &t.ToAmount, &t.OrigAmount, &t.OrigCur); err != nil {
+		if err := rows.Scan(&t.ID, &t.Type, &t.Date, &t.Amount, &t.Acc, &t.To, &t.Cat, &t.Itype, &t.Note, &t.Rid, &t.Goal, &t.ToAmount, &t.OrigAmount, &t.OrigCur); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
 	}
 	return out, rows.Err()
+}
+
+// txFrom and txWhere build the shared part of the listing queries. Names are only
+// joined in when the free-text search needs them.
+func txFrom(q domain.TxQuery) string {
+	from := "transactions t"
+	if q.Text != "" {
+		from += ` LEFT JOIN categories c ON c.user_id=t.user_id AND c.id=t.cat
+		 LEFT JOIN accounts a ON a.user_id=t.user_id AND a.id=t.acc
+		 LEFT JOIN accounts b ON b.user_id=t.user_id AND b.id=t.to_acc`
+	}
+	return from
+}
+
+func txWhere(owner string, q domain.TxQuery) (string, []any) {
+	where, args := []string{"t.user_id=?"}, []any{owner}
+	add := func(cond string, a ...any) { where = append(where, cond); args = append(args, a...) }
+	if q.From != "" {
+		add("t.date>=?", q.From)
+	}
+	if q.To != "" {
+		add("t.date<=?", q.To)
+	}
+	if q.Account != "" {
+		add("(t.acc=? OR t.to_acc=?)", q.Account, q.Account)
+	}
+	if q.Category != "" {
+		add("t.cat=?", q.Category)
+	}
+	if q.Type != "" {
+		add("t.type=?", q.Type)
+	}
+	if q.Text != "" {
+		like := "%" + likeEscape(q.Text) + "%"
+		add(`(t.note LIKE ? ESCAPE '\' OR t.itype LIKE ? ESCAPE '\' OR c.name LIKE ? ESCAPE '\' OR a.name LIKE ? ESCAPE '\' OR b.name LIKE ? ESCAPE '\')`,
+			like, like, like, like, like)
+	}
+	if q.After != nil {
+		add("(t.date<? OR (t.date=? AND t.rowid<?))", q.After.Date, q.After.Date, q.After.Seq)
+	}
+	return strings.Join(where, " AND "), args
+}
+
+func (r *Transactions) Get(ctx context.Context, owner, id string) (domain.Transaction, bool, error) {
+	var t domain.Transaction
+	err := r.q(ctx).QueryRow(`SELECT id,type,date,amount,acc,COALESCE(to_acc,''),COALESCE(cat,''),itype,note,rid,goal,to_amt,orig_amt,orig_cur,rowid FROM transactions WHERE user_id=? AND id=?`, owner, id).
+		Scan(&t.ID, &t.Type, &t.Date, &t.Amount, &t.Acc, &t.To, &t.Cat, &t.Itype, &t.Note, &t.Rid, &t.Goal, &t.ToAmount, &t.OrigAmount, &t.OrigCur, &t.Seq)
+	if errors.Is(err, sql.ErrNoRows) {
+		return t, false, nil
+	}
+	return t, err == nil, err
+}
+
+// Page implements keyset pagination over (date desc, rowid desc); idx_tx_date (which ends in the rowid) serves it.
+func (r *Transactions) Page(ctx context.Context, owner string, q domain.TxQuery) ([]domain.Transaction, error) {
+	where, args := txWhere(owner, q)
+	rows, err := r.q(ctx).Query(`SELECT t.id,t.type,t.date,t.amount,t.acc,COALESCE(t.to_acc,''),COALESCE(t.cat,''),t.itype,t.note,t.rid,t.goal,t.to_amt,t.orig_amt,t.orig_cur,t.rowid FROM `+
+		txFrom(q)+` WHERE `+where+` ORDER BY t.date DESC, t.rowid DESC LIMIT ?`, append(args, q.Limit)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.Transaction{}
+	for rows.Next() {
+		var t domain.Transaction
+		if err := rows.Scan(&t.ID, &t.Type, &t.Date, &t.Amount, &t.Acc, &t.To, &t.Cat, &t.Itype, &t.Note, &t.Rid, &t.Goal, &t.ToAmount, &t.OrigAmount, &t.OrigCur, &t.Seq); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func (r *Transactions) Flows(ctx context.Context, owner string, q domain.TxQuery) ([]domain.Flow, error) {
+	q.After = nil
+	where, args := txWhere(owner, q)
+	// the account join here is for the currency, so it is always present (aliased "cur")
+	rows, err := r.q(ctx).Query(`SELECT cur.currency, t.type, SUM(t.amount) FROM `+txFrom(q)+
+		` JOIN accounts cur ON cur.user_id=t.user_id AND cur.id=t.acc WHERE `+where+
+		` AND t.type IN ('income','expense') AND t.itype NOT IN (?,?,?,?) GROUP BY cur.currency, t.type`,
+		append(args, domain.ItypeAdjustment, domain.ItypeLoan, domain.ItypeBuy, domain.ItypeSell)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.Flow
+	for rows.Next() {
+		var f domain.Flow
+		if err := rows.Scan(&f.Currency, &f.Type, &f.Amount); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+func (r *Transactions) Count(ctx context.Context, owner string, q domain.TxQuery) (int, error) {
+	q.After = nil
+	where, args := txWhere(owner, q)
+	var n int
+	err := r.q(ctx).QueryRow(`SELECT COUNT(*) FROM `+txFrom(q)+` WHERE `+where, args...).Scan(&n)
+	return n, err
+}
+
+func (r *Transactions) MonthlyFlows(ctx context.Context, owner string) ([]domain.MonthlyFlow, error) {
+	rows, err := r.q(ctx).Query(`SELECT substr(date,1,7), type, acc, COALESCE(to_acc,''), SUM(amount), SUM(CASE WHEN to_amt>0 THEN to_amt ELSE amount END)
+		FROM transactions WHERE user_id=? GROUP BY 1,2,3,4 ORDER BY 1`, owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.MonthlyFlow{}
+	for rows.Next() {
+		var f domain.MonthlyFlow
+		if err := rows.Scan(&f.Month, &f.Type, &f.Acc, &f.To, &f.Amount, &f.Received); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+func (r *Transactions) GoalFlows(ctx context.Context, owner string) ([]domain.GoalFlow, error) {
+	rows, err := r.q(ctx).Query(`SELECT t.goal, t.type, t.acc, COALESCE(t.to_acc,''), src.currency, COALESCE(dst.currency,''),
+		SUM(t.amount), SUM(CASE WHEN t.to_amt>0 THEN t.to_amt ELSE t.amount END), COUNT(*)
+		FROM transactions t JOIN accounts src ON src.user_id=t.user_id AND src.id=t.acc
+		LEFT JOIN accounts dst ON dst.user_id=t.user_id AND dst.id=t.to_acc
+		WHERE t.user_id=? AND t.goal<>'' GROUP BY t.goal, t.type, t.acc, t.to_acc, src.currency, dst.currency`, owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.GoalFlow{}
+	for rows.Next() {
+		var f domain.GoalFlow
+		if err := rows.Scan(&f.Goal, &f.Type, &f.Acc, &f.To, &f.AccCurrency, &f.ToCurrency, &f.Amount, &f.Received, &f.Count); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// Breakdown is one grouped query; its size is bounded by days x categories x currencies.
+func (r *Transactions) Breakdown(ctx context.Context, owner string, q domain.TxQuery) ([]domain.Slice, error) {
+	q.After = nil
+	where, args := txWhere(owner, q)
+	rows, err := r.q(ctx).Query(`SELECT cur.currency, t.type, COALESCE(t.cat,''), t.date, t.itype, SUM(t.amount) FROM `+txFrom(q)+
+		` JOIN accounts cur ON cur.user_id=t.user_id AND cur.id=t.acc WHERE `+where+
+		` AND t.itype NOT IN (?,?,?,?) GROUP BY cur.currency, t.type, COALESCE(t.cat,''), t.date, t.itype`,
+		append(args, domain.ItypeAdjustment, domain.ItypeLoan, domain.ItypeBuy, domain.ItypeSell)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.Slice{}
+	for rows.Next() {
+		var s domain.Slice
+		if err := rows.Scan(&s.Currency, &s.Type, &s.Cat, &s.Date, &s.Itype, &s.Amount); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+func (r *Transactions) Largest(ctx context.Context, owner string, q domain.TxQuery, n int) ([]domain.Ranked, error) {
+	q.After = nil
+	q.Type = "expense"
+	where, args := txWhere(owner, q)
+	rows, err := r.q(ctx).Query(`SELECT id,type,date,amount,acc,to_acc,cat,itype,note,rid,goal,to_amt,orig_amt,orig_cur,rowid,currency FROM (
+		SELECT t.id,t.type,t.date,t.amount,t.acc,COALESCE(t.to_acc,'') AS to_acc,COALESCE(t.cat,'') AS cat,t.itype,t.note,t.rid,t.goal,t.to_amt,t.orig_amt,t.orig_cur,t.rowid AS rowid,cur.currency AS currency,
+		ROW_NUMBER() OVER (PARTITION BY cur.currency ORDER BY t.amount DESC, t.date DESC, t.rowid DESC) AS rn FROM `+txFrom(q)+
+		` JOIN accounts cur ON cur.user_id=t.user_id AND cur.id=t.acc WHERE `+where+
+		` AND t.itype NOT IN (?,?,?,?)) WHERE rn<=?`,
+		append(args, domain.ItypeAdjustment, domain.ItypeLoan, domain.ItypeBuy, domain.ItypeSell, n)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.Ranked{}
+	for rows.Next() {
+		var x domain.Ranked
+		t := &x.Transaction
+		if err := rows.Scan(&t.ID, &t.Type, &t.Date, &t.Amount, &t.Acc, &t.To, &t.Cat, &t.Itype, &t.Note, &t.Rid, &t.Goal, &t.ToAmount, &t.OrigAmount, &t.OrigCur, &t.Seq, &x.Currency); err != nil {
+			return nil, err
+		}
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
+func likeEscape(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
 // ---- recurring ----
@@ -177,14 +427,14 @@ func NewRecurrings(db *sql.DB) *Recurrings { return &Recurrings{base{db}} }
 var _ domain.RecurringRepository = (*Recurrings)(nil)
 
 func (r *Recurrings) Insert(ctx context.Context, owner string, x domain.Recurring) error {
-	_, err := r.q(ctx).Exec(`INSERT INTO recurring(user_id,id,type,amount,acc,to_acc,cat,itype,note,freq,next,day,active) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		owner, x.ID, x.Type, x.Amount, x.Acc, nullStr(x.To), nullStr(x.Cat), x.Itype, x.Note, x.Freq, x.Next, x.Day, x.Active)
+	_, err := r.q(ctx).Exec(`INSERT INTO recurring(user_id,id,type,amount,acc,to_acc,cat,itype,note,goal,freq,next,day,active) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		owner, x.ID, x.Type, x.Amount, x.Acc, nullStr(x.To), nullStr(x.Cat), x.Itype, x.Note, x.Goal, x.Freq, x.Next, x.Day, x.Active)
 	return conflictOr(err)
 }
 
 func (r *Recurrings) Update(ctx context.Context, owner string, x domain.Recurring) (bool, error) {
-	res, err := r.q(ctx).Exec(`UPDATE recurring SET type=?,amount=?,acc=?,to_acc=?,cat=?,itype=?,note=?,freq=?,next=?,day=?,active=? WHERE user_id=? AND id=?`,
-		x.Type, x.Amount, x.Acc, nullStr(x.To), nullStr(x.Cat), x.Itype, x.Note, x.Freq, x.Next, x.Day, x.Active, owner, x.ID)
+	res, err := r.q(ctx).Exec(`UPDATE recurring SET type=?,amount=?,acc=?,to_acc=?,cat=?,itype=?,note=?,goal=?,freq=?,next=?,day=?,active=? WHERE user_id=? AND id=?`,
+		x.Type, x.Amount, x.Acc, nullStr(x.To), nullStr(x.Cat), x.Itype, x.Note, x.Goal, x.Freq, x.Next, x.Day, x.Active, owner, x.ID)
 	return affected(res, err)
 }
 
@@ -193,13 +443,18 @@ func (r *Recurrings) Delete(ctx context.Context, owner, id string) (bool, error)
 	return affected(res, err)
 }
 
+func (r *Recurrings) ClearGoal(ctx context.Context, owner, goal string) error {
+	_, err := r.q(ctx).Exec(`UPDATE recurring SET goal='' WHERE user_id=? AND goal=?`, owner, goal)
+	return err
+}
+
 func (r *Recurrings) SaveNext(ctx context.Context, owner, id, next string) error {
 	_, err := r.q(ctx).Exec(`UPDATE recurring SET next=? WHERE user_id=? AND id=?`, next, owner, id)
 	return err
 }
 
 func (r *Recurrings) List(ctx context.Context, owner string) ([]domain.Recurring, error) {
-	rows, err := r.q(ctx).Query(`SELECT id,type,amount,acc,COALESCE(to_acc,''),COALESCE(cat,''),itype,note,freq,next,day,active FROM recurring WHERE user_id=? ORDER BY rowid`, owner)
+	rows, err := r.q(ctx).Query(`SELECT id,type,amount,acc,COALESCE(to_acc,''),COALESCE(cat,''),itype,note,goal,freq,next,day,active FROM recurring WHERE user_id=? ORDER BY rowid`, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +462,7 @@ func (r *Recurrings) List(ctx context.Context, owner string) ([]domain.Recurring
 	out := []domain.Recurring{}
 	for rows.Next() {
 		var x domain.Recurring
-		if err := rows.Scan(&x.ID, &x.Type, &x.Amount, &x.Acc, &x.To, &x.Cat, &x.Itype, &x.Note, &x.Freq, &x.Next, &x.Day, &x.Active); err != nil {
+		if err := rows.Scan(&x.ID, &x.Type, &x.Amount, &x.Acc, &x.To, &x.Cat, &x.Itype, &x.Note, &x.Goal, &x.Freq, &x.Next, &x.Day, &x.Active); err != nil {
 			return nil, err
 		}
 		out = append(out, x)

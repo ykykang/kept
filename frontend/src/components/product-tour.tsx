@@ -58,7 +58,7 @@ export const PAGE_STEPS: Record<View, Step[]> = {
   ],
   accounts: [
     intro('Akun', 'Setiap rekening, e-wallet, dan dompet tunaimu tampil sebagai kartu. Saldo dihitung dari saldo awal ditambah semua transaksi.'),
-    actions('Tambah akun baru. Desain kartunya bisa dipilih langsung saat membuat.'),
+    actions('Tambah akun baru, lalu lihat saldo semua akun dan totalnya di satu halaman.'),
     content('Kartu akun', 'Klik kartu untuk mengedit. Arahkan kursor untuk melihat ikon palet (ganti desain), dan pakai menu titik tiga untuk Sesuaikan saldo kalau angkanya tidak cocok.'),
   ],
   loans: [

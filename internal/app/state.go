@@ -23,7 +23,8 @@ type (
 	Category  = ledgerapp.CategoryDTO
 )
 
-// State is the read model for GET /api/state: a combination of data from all contexts.
+// State is a full copy of one user's data, drawn from every context: the format of a backup file
+// (GET /api/v1/export, POST /api/v1/imports).
 type State struct {
 	Accounts    []Account                  `json:"accounts"`
 	Tx          []Tx                       `json:"tx"`

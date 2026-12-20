@@ -1,7 +1,6 @@
 package app
 
 import (
-	"database/sql"
 	"strconv"
 	"strings"
 
@@ -24,8 +23,8 @@ func envInt(k string) int {
 }
 
 // newIdentityService assembles the Identity context with its concrete adapters.
-func newIdentityService(db *sql.DB, auth *ratelimit.Limiter) *identityapp.Service {
-	return identityapp.NewService(dbtx.UnitOfWork{DB: db}, identitysqlite.NewRepository(db), identityargon2.Hasher{},
+func newIdentityService(uow dbtx.UnitOfWork, auth *ratelimit.Limiter) *identityapp.Service {
+	return identityapp.NewService(uow, identitysqlite.NewRepository(uow.DB), identityargon2.Hasher{},
 		identitymail.FromEnv(env), auth, identityapp.Config{
 			BaseURL: func() string { return env("APP_BASE_URL", "http://localhost:8080") },
 			FreeLimits: func() identitydomain.Limits {

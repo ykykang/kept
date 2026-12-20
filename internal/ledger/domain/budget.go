@@ -37,7 +37,7 @@ func (c *Category) Validate(bucketExists func(id string) bool) error {
 		return kernel.Invalid("category name is required")
 	}
 	if !bucketExists(c.Bucket) {
-		return kernel.Invalid("bucket not found")
+		return kernel.WithCode(kernel.Invalid("bucket not found"), "bucket_not_found")
 	}
 	if c.Limit < 0 || c.Limit > 1e13 {
 		return kernel.Invalid("invalid category limit")

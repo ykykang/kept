@@ -19,9 +19,11 @@ const (
 	invalidLink  = "invalid or expired link"
 )
 
-// UnitOfWork wraps several steps in a single transaction.
+// UnitOfWork wraps several steps in a single transaction. View runs read-only work
+// (the per-request session lookup) off the writer connection.
 type UnitOfWork interface {
 	Do(ctx context.Context, fn func(ctx context.Context) error) error
+	View(ctx context.Context, fn func(ctx context.Context) error) error
 }
 
 // Mailer sends plain-text email.
@@ -131,7 +133,13 @@ func (s *Service) Authenticate(ctx context.Context, token string) (UserView, str
 		return UserView{}, "", false
 	}
 	th := domain.HashToken(token)
-	u, ok, err := s.repo.SessionUser(ctx, th, s.now())
+	var u domain.User
+	var ok bool
+	err := s.uow.View(ctx, func(ctx context.Context) error {
+		var err error
+		u, ok, err = s.repo.SessionUser(ctx, th, s.now())
+		return err
+	})
 	if err != nil || !ok {
 		return UserView{}, "", false
 	}

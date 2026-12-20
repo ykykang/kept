@@ -12,6 +12,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useApp } from '@/lib/app-context'
 import { budgetCalc, categoryBudget } from '@/lib/calc'
 import { useBudgetMode } from '@/lib/budget-mode'
+import { useMonthSummary } from '@/lib/ledger'
 import { currentPeriod, daysBetween, fmt, periodEnd, periodStart, today } from '@/lib/format'
 import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
@@ -20,8 +21,9 @@ export default function BudgetPage() {
   const { S, month, user } = useApp()
   const { t } = useT()
   const [mode, setMode] = useBudgetMode(user?.id)
-  const { base, manual, rows, sp } = budgetCalc(S, month)
-  const cb = categoryBudget(S, month)
+  const { summary } = useMonthSummary(month, S)
+  const { base, manual, rows, sp } = budgetCalc(S, month, summary)
+  const cb = categoryBudget(S, summary)
   const sum = S.buckets.reduce((s, b) => s + b.pct, 0)
   const [open, setOpen] = useState<Record<string, boolean>>({})
 

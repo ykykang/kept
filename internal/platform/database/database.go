@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	_ "modernc.org/sqlite"
 )
@@ -105,6 +106,10 @@ CREATE TABLE IF NOT EXISTS reminders_sent (
   day TEXT NOT NULL, PRIMARY KEY (user_id, day));
 CREATE INDEX IF NOT EXISTS idx_tx_date ON transactions(user_id, date);
 CREATE INDEX IF NOT EXISTS idx_tx_acc ON transactions(user_id, acc);
+-- the composite foreign keys (user_id, to_acc / cat) are checked on every parent delete;
+-- without these indexes each account/category delete scans all of the user's transactions
+CREATE INDEX IF NOT EXISTS idx_tx_to ON transactions(user_id, to_acc);
+CREATE INDEX IF NOT EXISTS idx_tx_cat ON transactions(user_id, cat);
 CREATE TABLE IF NOT EXISTS recurring (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   id TEXT NOT NULL, type TEXT NOT NULL, amount REAL NOT NULL,
@@ -122,9 +127,32 @@ CREATE TABLE IF NOT EXISTS recurring (
 // the database itself rejects cross-user references. The default seed uses fixed ids
 // per user (safe because ids are only unique per user).
 
-// DSN is the connection string for a database file.
+// DSN is the connection string for a database file. In WAL mode synchronous=NORMAL
+// is safe against corruption (a power cut can lose the last commits, never the file)
+// and avoids an fsync on every commit.
 func DSN(path string) string {
-	return "file:" + path + "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
+	return "file:" + path + "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)" +
+		"&_pragma=synchronous(NORMAL)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-16000)"
+}
+
+// readerConns is the size of the read-only pool.
+func readerConns() int { return min(max(runtime.NumCPU(), 2), 8) }
+
+// OpenReader opens a pool of read-only connections to a database that Open already
+// created. WAL lets these readers run in parallel with the single writer, so a heavy
+// read never queues behind a write or behind other readers. In-memory databases are
+// private to one connection and cannot be shared, so there it returns (nil, nil) and
+// callers fall back to the writer pool.
+func OpenReader(path string) (*sql.DB, error) {
+	if path == ":memory:" {
+		return nil, nil
+	}
+	db, err := sql.Open("sqlite", DSN(path)+"&_pragma=query_only(1)")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(readerConns())
+	return db, nil
 }
 
 // LegacyDB: true if the DB file holds the old single-user schema (no user_id).
@@ -198,6 +226,11 @@ func migrateColumns(db *sql.DB) error {
 		{"transactions", "orig_amt", "REAL NOT NULL DEFAULT 0"},
 		{"transactions", "orig_cur", "TEXT NOT NULL DEFAULT ''"},
 		{"users", "currency", "TEXT NOT NULL DEFAULT 'IDR'"},
+		// the savings goal a transaction counts toward ('' = none)
+		{"transactions", "goal", "TEXT NOT NULL DEFAULT ''"},
+		// 1 once the goal's starting amount has been captured (see goals.Service.AdoptBalances)
+		{"goals", "migrated", "INTEGER NOT NULL DEFAULT 0"},
+		{"recurring", "goal", "TEXT NOT NULL DEFAULT ''"},
 	} {
 		var n int
 		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name=?`, c.table, c.col).Scan(&n); err != nil {
@@ -209,5 +242,7 @@ func migrateColumns(db *sql.DB) error {
 			}
 		}
 	}
-	return nil
+	// deleting a goal clears the tag on its transactions; the partial index keeps that cheap
+	_, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_tx_goal ON transactions(user_id, goal) WHERE goal <> ''`)
+	return err
 }
